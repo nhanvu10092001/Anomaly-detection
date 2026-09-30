@@ -2,6 +2,7 @@ import time
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.core.config import settings
+from backend.app.api.websocket_routes import router as ws_router
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -15,6 +16,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(ws_router)
 
 @app.get("/health")
 def health_check():

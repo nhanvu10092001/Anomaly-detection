@@ -98,44 +98,97 @@ Hệ thống hoạt động theo mô hình 2 tầng (Two-stage Pose-based Anomal
 ## 3. Phân rã công việc chi tiết (Granular Task Breakdown)
 
 ### Phase 1: Thiết lập môi trường & Cấu trúc dự án
-- [ ] **Task 1.1:** Khởi tạo cấu trúc thư mục chuẩn cho Backend (Python) và Frontend (Next.js).
-- [ ] **Task 1.2:** Thiết lập môi trường Python (`requirements.txt` / virtualenv) với PyTorch, OpenCV, Ultralytics, FastAPI, Uvicorn, ONNX Runtime, SciPy, Scikit-learn.
-- [ ] **Task 1.3:** Khởi tạo dự án Next.js (App Router, TailwindCSS, Lucide icons, Canvas API).
+- [x] **Task 1.1:** Khởi tạo cấu trúc thư mục chuẩn cho Backend (Python) và Frontend (Next.js).
+- [x] **Task 1.2:** Thiết lập môi trường Python (`requirements.txt` / virtualenv) với PyTorch, OpenCV, Ultralytics, FastAPI, Uvicorn, ONNX Runtime, SciPy, Scikit-learn.
+- [x] **Task 1.3:** Khởi tạo dự án Next.js (App Router, TailwindCSS, Lucide icons, Canvas API).
 
 ### Phase 2: Pipeline tự động thu thập & tiền xử lý dữ liệu
-- [ ] **Task 2.1:** Viết script tự động tải dữ liệu mẫu (hoặc sinh tập video tổng hợp fall/normal từ dataset public như UR Fall / Le2i).
-- [ ] **Task 2.2:** Viết công cụ quay/thu thập video trực tiếp từ Webcam (`record_normal_data.py`) để bổ sung dữ liệu môi trường thực tế.
-- [ ] **Task 2.3:** Xây dựng module trích xuất Pose Keypoints tự động: Chạy YOLOv8-pose trên video, lưu mảng tọa độ 17 khớp xương.
-- [ ] **Task 2.4:** Xây dựng module chuẩn hóa (Normalization) tọa độ và trượt cửa sổ (Sliding Window $T=30$), lưu thành file `.npz` chia tập `train_normal`, `val_normal`, `test_fall`.
+- [x] **Task 2.1:** Viết script tự động tải dữ liệu mẫu (hoặc sinh tập video tổng hợp fall/normal từ dataset public như UR Fall / Le2i).
+- [x] **Task 2.2:** Viết công cụ quay/thu thập video trực tiếp từ Webcam (`record_normal_data.py`) để bổ sung dữ liệu môi trường thực tế.
+- [x] **Task 2.3:** Xây dựng module trích xuất Pose Keypoints tự động: Chạy YOLOv8-pose trên video, lưu mảng tọa độ 17 khớp xương.
+- [x] **Task 2.4:** Xây dựng module chuẩn hóa (Normalization) tọa độ và trượt cửa sổ (Sliding Window $T=30$), lưu thành file `.npz` chia tập `train_normal`, `val_normal`, `test_fall`.
 
 ### Phase 3: Huấn luyện mô hình Anomaly Detection
-- [ ] **Task 3.1:** Thiết kế kiến trúc Teacher Model (Temporal AutoEncoder phức tạp hơn).
-- [ ] **Task 3.2:** Thiết kế kiến trúc Student Model (Compact 1D-CNN AutoEncoder siêu nhẹ).
-- [ ] **Task 3.3:** Viết training loop cho Teacher Model trên tập `train_normal`, tính hàm mất mát Reconstruction MSE Loss và xác định ngưỡng Anomaly Threshold trên tập validation.
-- [ ] **Task 3.4:** Đánh giá độ chính xác (Precision, Recall, F1-Score, ROC-AUC) trên tập kiểm thử chứa cả hành vi bình thường và té ngã.
+- [x] **Task 3.1:** Thiết kế kiến trúc Teacher Model (Temporal AutoEncoder phức tạp hơn).
+- [x] **Task 3.2:** Thiết kế kiến trúc Student Model (Compact 1D-CNN AutoEncoder siêu nhẹ).
+- [x] **Task 3.3:** Viết training loop cho Teacher Model trên tập `train_normal`, tính hàm mất mát Reconstruction MSE Loss và xác định ngưỡng Anomaly Threshold trên tập validation.
+- [x] **Task 3.4:** Đánh giá độ chính xác (Precision, Recall, F1-Score, ROC-AUC) trên tập kiểm thử chứa cả hành vi bình thường và té ngã.
 
 ### Phase 4: Bộ công cụ nén mô hình (Distillation, Pruning, Quantization)
-- [ ] **Task 4.1:** Triển khai **Knowledge Distillation**: Huấn luyện Student Model bắt chước Teacher Model thông qua loss kết hợp (Reconstruction Loss + Latent/Output Distillation Loss).
-- [ ] **Task 4.2:** Triển khai **Pruning**: Cắt tỉa weights/channels của Student Model, đánh giá và fine-tune phục hồi accuracy.
-- [ ] **Task 4.3:** Triển khai **Quantization**: Export sang ONNX format và thực hiện Post-Training Quantization (FP32 $\rightarrow$ FP16 và INT8).
-- [ ] **Task 4.4:** Xây dựng script benchmark tự động: Xuất bảng so sánh chi tiết giữa 4 phiên bản mô hình (Base FP32, Distilled, Pruned, INT8) về kích thước file, RAM, Latency và F1-score.
+- [x] **Task 4.1:** Triển khai **Knowledge Distillation**: Huấn luyện Student Model bắt chước Teacher Model thông qua loss kết hợp (Reconstruction Loss + Latent/Output Distillation Loss).
+- [x] **Task 4.2:** Triển khai **Pruning**: Cắt tỉa weights/channels của Student Model, đánh giá và fine-tune phục hồi accuracy.
+- [x] **Task 4.3:** Triển khai **Quantization**: Export sang ONNX format và thực hiện Post-Training Quantization (FP32 $\rightarrow$ FP16 và INT8).
+- [x] **Task 4.4:** Xây dựng script benchmark tự động: Xuất bảng so sánh chi tiết giữa 4 phiên bản mô hình (Base FP32, Distilled, Pruned, INT8) về kích thước file, RAM, Latency và F1-score.
 
 ### Phase 5: Xây dựng Edge Inference Engine (FastAPI Backend)
-- [ ] **Task 5.1:** Xây dựng `InferencePipeline` class: Tải mô hình, quản lý sliding buffer 30 frames, thực hiện tiền xử lý và suy luận thời gian thực.
-- [ ] **Task 5.2:** Xây dựng cơ chế Dynamic Model Switcher cho phép hoán đổi checkpoint/runtime (PyTorch vs ONNX INT8) ngay trong lúc chạy.
-- [ ] **Task 5.3:** Cấu hình FastAPI WebSockets:
+- [x] **Task 5.1:** Xây dựng `InferencePipeline` class: Tải mô hình, quản lý sliding buffer 30 frames, thực hiện tiền xử lý và suy luận thời gian thực.
+- [x] **Task 5.2:** Xây dựng cơ chế Dynamic Model Switcher cho phép hoán đổi checkpoint/runtime (PyTorch vs ONNX INT8) ngay trong lúc chạy.
+- [x] **Task 5.3:** Cấu hình FastAPI WebSockets:
   - Endpoint `/ws/video`: stream binary frames (JPEG).
   - Endpoint `/ws/telemetry`: stream JSON metrics (FPS, Latency, Score, Status).
   - REST API `/api/models`: danh sách mô hình và API chuyển đổi mô hình đang active.
 
 ### Phase 6: Xây dựng Dashboard Frontend (Next.js)
-- [ ] **Task 6.1:** Xây dựng layout Edge AIoT Dashboard (Giao diện Dark Mode phong cách công nghiệp/IoT).
-- [ ] **Task 6.2:** Kết nối WebSocket Video Stream hiển thị lên HTML5 Canvas với độ trễ tối thiểu.
-- [ ] **Task 6.3:** Kết nối WebSocket Telemetry hiển thị biểu đồ realtime Anomaly Score (dùng Recharts hoặc Canvas) với đường ngưỡng cảnh báo.
-- [ ] **Task 6.4:** Xây dựng hệ thống cảnh báo té ngã (Banner đỏ nhấp nháy, âm thanh bip cảnh báo, lịch sử log sự kiện ngã).
-- [ ] **Task 6.5:** Xây dựng bảng điều khiển chuyển đổi Model (Base FP32 / Distilled / Pruned / INT8) và thẻ so sánh hiệu năng trực tiếp (FPS counter, Latency breakdown).
+- [x] **Task 6.1:** Xây dựng layout Edge AIoT Dashboard (Giao diện Dark Mode phong cách công nghiệp/IoT).
+- [x] **Task 6.2:** Kết nối WebSocket Video Stream hiển thị lên HTML5 Canvas với độ trễ tối thiểu.
+- [x] **Task 6.3:** Kết nối WebSocket Telemetry hiển thị biểu đồ realtime Anomaly Score (dùng Recharts hoặc Canvas) với đường ngưỡng cảnh báo.
+- [x] **Task 6.4:** Xây dựng hệ thống cảnh báo té ngã (Banner đỏ nhấp nháy, âm thanh bip cảnh báo, lịch sử log sự kiện ngã).
+- [x] **Task 6.5:** Xây dựng bảng điều khiển chuyển đổi Model (Base FP32 / Distilled / Pruned / INT8) và thẻ so sánh hiệu năng trực tiếp (FPS counter, Latency breakdown).
 
 ### Phase 7: Tích hợp hệ thống, Kiểm thử End-to-End & Đóng gói
-- [ ] **Task 7.1:** Kiểm thử End-to-End từ Webcam máy tính đến Dashboard Next.js.
-- [ ] **Task 7.2:** Mô phỏng kịch bản té ngã và sinh hoạt bình thường để kiểm tra ngưỡng phát hiện và tỉ lệ cảnh báo sai (False Positive).
-- [ ] **Task 7.3:** Viết tài liệu hướng dẫn chạy (Run guide) và xuất báo cáo biểu đồ hiệu năng để phục vụ báo cáo đồ án.
+- [x] **Task 7.1:** Kiểm thử End-to-End từ Webcam máy tính đến Dashboard Next.js.
+- [x] **Task 7.2:** Mô phỏng kịch bản té ngã và sinh hoạt bình thường để kiểm tra ngưỡng phát hiện và tỉ lệ cảnh báo sai (False Positive).
+- [x] **Task 7.3:** Viết tài liệu hướng dẫn chạy (Run guide) và xuất báo cáo biểu đồ hiệu năng để phục vụ báo cáo đồ án.
+
+### Phase 8: Multi-Container Production Docker Stack & Apache Kafka
+- [x] **Task 8.1:** Đóng gói Container `edge-device` với cấu hình giới hạn phần cứng nghiêm ngặt (`cpus: 2.0`, `memory: 2048M`) mô phỏng Edge SBC.
+- [x] **Task 8.2:** Đóng gói Container `backend` (FastAPI Central Server).
+- [x] **Task 8.3:** Đóng gói Container `frontend` (Next.js multi-stage build).
+- [x] **Task 8.4:** Tích hợp `database` (PostgreSQL 16) lưu cấu hình thiết bị và lịch sử báo động.
+- [x] **Task 8.5:** Tích hợp `file-storage` (MinIO S3-compatible) lưu trữ video clips và snapshots lúc té ngã.
+- [x] **Task 8.6:** Tích hợp **Apache Kafka (KRaft mode)** (`message-queue:9092`) cho message streaming thời gian thực (topics: `aiot.telemetry`, `aiot.alerts`).
+- [x] **Task 8.7:** Tích hợp **Kafka UI Dashboard** (`http://localhost:8085`) để theo dõi trực quan các topics, partitions và messages.
+- [x] **Task 8.8:** Điều phối toàn bộ qua file `docker-compose.yml`.
+
+---
+
+## 4. Hướng dẫn khởi chạy hệ thống (Quickstart Guide)
+
+### Cách 1: Khởi chạy bằng Docker Compose (Khuyên dùng cho đồ án thực tế)
+Khởi chạy toàn bộ hệ thống gồm 7 containers (Edge Device với giới hạn tài nguyên, Backend, Frontend, Postgres, MinIO, Apache Kafka, Kafka-UI):
+```bash
+docker compose up -d --build
+```
+Truy cập các dịch vụ:
+- **Frontend Dashboard:** [http://localhost:3000](http://localhost:3000)
+- **Backend API Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
+- **Kafka Web UI:** [http://localhost:8085](http://localhost:8085) (Xem trực tiếp các topics `aiot.telemetry`, `aiot.alerts`)
+- **MinIO Storage Console:** [http://localhost:9001](http://localhost:9001) (User: `minioadmin` / Pass: `minioadmin`)
+- **PostgreSQL Database:** `localhost:5432` (`aiot_db` / `aiot_user` / `aiot_secret`)
+- **Apache Kafka Broker:** `localhost:9092`
+
+Xem logs phát luồng của Edge Device:
+```bash
+docker compose logs -f edge-device
+```
+
+Dừng toàn bộ hệ thống:
+```bash
+docker compose down
+```
+
+### Cách 2: Khởi chạy thủ công trực tiếp trên máy (Local Development)
+1. **Khởi chạy Backend:**
+   ```bash
+   PYTHONPATH=. backend/.venv/bin/uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+2. **Khởi chạy Frontend Dashboard:**
+   ```bash
+   cd frontend && npm run dev
+   ```
+   Mở trình duyệt tại [http://localhost:3000](http://localhost:3000).
+
+3. **Chạy lại Benchmark hiệu năng:**
+   ```bash
+   PYTHONPATH=. backend/.venv/bin/python backend/models/benchmark.py
+   ```
