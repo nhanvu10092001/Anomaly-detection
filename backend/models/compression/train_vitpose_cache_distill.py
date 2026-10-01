@@ -92,6 +92,9 @@ def run_cached_distillation_pipeline(
     print(f" [BƯỚC 2/3] HUẤN LUYỆN STUDENT YOLOV8N-POSE TRÊN TOÀN BỘ 8GB VRAM ({epochs} Epochs)")
     print("-------------------------------------------------------------------------")
 
+    from backend.models.compression.yolo_distillation_loss import enable_yolo_distillation
+    enable_yolo_distillation(distill_weight=0.5)
+
     student = YOLO(student_weights)
     print("-> Bắt đầu fine-tune Student với tri thức chuyển giao từ ViTPose-Huge...")
 

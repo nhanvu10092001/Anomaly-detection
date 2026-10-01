@@ -76,7 +76,8 @@ def train_h100_distillation(
     print("   ✓ Student YOLOv8n-pose đã sẵn sàng.")
 
     # 3. Khởi tạo Hàm Mất Mát Distillation
-    distill_criterion = CrossArchitecturePoseDistillationLoss().to(device)
+    from training_server.yolo_distillation_loss import enable_yolo_distillation
+    enable_yolo_distillation(distill_weight=distill_weight)
 
     # 4. Huấn luyện Distillation trên H100
     print(f"\n-> [3/4] Bắt đầu huấn luyện Distillation ({epochs} epochs, batch size={batch_size})...")
