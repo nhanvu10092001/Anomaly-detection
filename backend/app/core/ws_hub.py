@@ -18,9 +18,24 @@ class ConnectionHub:
         # Lưu trữ frame JPEG mới nhất của từng Edge Device
         self.latest_frames: dict[str, bytes] = {}
         self.latest_telemetry: dict[str, dict] = {}
+        self.edge_connections: dict[str, WebSocket] = {}
         self.lock = asyncio.Lock()
 
     # --- Quản lý luồng Video từ Edge ---
+    def register_edge_feed(self, device_id: str, ws: WebSocket):
+        self.edge_connections[device_id] = ws
+
+    def unregister_edge_feed(self, device_id: str):
+        self.edge_connections.pop(device_id, None)
+
+    async def send_command_to_edge(self, device_id: str, command: dict):
+        ws = self.edge_connections.get(device_id)
+        if ws:
+            try:
+                await ws.send_text(json.dumps(command))
+            except Exception:
+                self.edge_connections.pop(device_id, None)
+
     def update_edge_frame(self, device_id: str, frame_bytes: bytes, telemetry: dict | None = None):
         self.latest_frames[device_id] = frame_bytes
         if telemetry:

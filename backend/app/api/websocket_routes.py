@@ -35,9 +35,11 @@ def switch_model(req: SwitchModelRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
 @router.post("/api/simulate-fall")
-def simulate_fall(req: SimulateFallRequest):
+async def simulate_fall(req: SimulateFallRequest):
     """API kích hoạt sự kiện té ngã giả lập để test chuông cảnh báo."""
     pipeline.trigger_fall_simulation(req.duration_sec)
+    for dev_id in list(ws_hub.edge_connections.keys()):
+        await ws_hub.send_command_to_edge(dev_id, {"command": "TRIGGER_FALL", "duration_sec": req.duration_sec})
     return {
         "success": True,
         "message": f"Kích hoạt mô phỏng té ngã trong {req.duration_sec}s"
@@ -50,6 +52,7 @@ async def websocket_edge_feed(websocket: WebSocket, device_id: str):
     Edge Device gửi mảng nhị phân JPEG và thông tin telemetry lên Backend để relay tới Frontend.
     """
     await websocket.accept()
+    ws_hub.register_edge_feed(device_id, websocket)
     print(f"-> [WS Edge Feed]: Thiết bị {device_id} đã kết nối phát luồng video.")
     try:
         while True:
@@ -67,6 +70,8 @@ async def websocket_edge_feed(websocket: WebSocket, device_id: str):
         print(f"-> [WS Edge Feed]: Thiết bị {device_id} đã ngắt kết nối phát luồng.")
     except Exception as e:
         print(f"[WS Edge Feed Error]: {e}")
+    finally:
+        ws_hub.unregister_edge_feed(device_id)
 
 @router.websocket("/ws/video")
 @router.websocket("/ws/video/{device_id}")

@@ -93,6 +93,22 @@ class EdgeVideoRelayClient:
                     self.connected = True
                     print(f"✓ [Edge Streamer] Đã kết nối WebSocket tới Backend tại {self.ws_url}")
 
+                    # Luồng nhận command từ Backend (ví dụ kích hoạt test ngã)
+                    def _command_listener():
+                        try:
+                            for msg in ws:
+                                if isinstance(msg, str):
+                                    data = json.loads(msg)
+                                    if data.get("command") == "TRIGGER_FALL":
+                                        dur = float(data.get("duration_sec", 3.0))
+                                        pipeline.trigger_fall_simulation(dur)
+                                        print(f"⚡ [Edge] Đã nhận lệnh TRIGGER_FALL {dur}s từ Backend!")
+                        except Exception:
+                            pass
+
+                    t_listener = threading.Thread(target=_command_listener, daemon=True)
+                    t_listener.start()
+
                     while self.running and self.connected:
                         frame = None
                         with self.lock:
@@ -130,6 +146,15 @@ def main():
     print("-> Bắt đầu vòng lặp suy luận AIoT tại thiết bị biên...")
     try:
         while True:
+            # Kiểm tra file kích hoạt giả lập kiểm thử
+            if os.path.exists("/tmp/simulate_fall"):
+                try:
+                    os.remove("/tmp/simulate_fall")
+                except Exception:
+                    pass
+                pipeline.trigger_fall_simulation(3.0)
+                print("⚡ [Edge] Kích hoạt giả lập ngã qua file trigger!")
+
             # Suy luận Stage 1 (YOLO-Pose) + Stage 2 (Student Anomaly INT8)
             jpeg_bytes, telemetry = pipeline.process_frame()
             telemetry["device_id"] = DEVICE_ID
