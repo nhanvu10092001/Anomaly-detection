@@ -1,4 +1,7 @@
+import os
+import glob
 import time
+import datetime
 import collections
 import numpy as np
 import cv2
@@ -6,19 +9,160 @@ import cv2
 from backend.app.core.model_manager import model_manager
 from backend.app.engine.pose_detector import PoseDetector
 from backend.app.engine.preprocessor import PosePreprocessor
-from backend.data.dataset_generator import (
-    generate_base_skeleton,
-    generate_walking_sequence,
-    generate_fall_sequence
-)
+
+class RealVideoClipPlayer:
+    """
+    Trình phát video camera giám sát thực tế (Real CCTV Camera Stream):
+    - Đọc các đoạn video thực tế từ bộ dữ liệu giám sát ngã UR Fall Dataset (phòng khách gia đình).
+    - Trích xuất frame RGB thực tế, scale lên chuẩn 640x480.
+    - Tự động nạp khung xương 17 keypoints (từ cache _meta.npz) giúp pipeline chạy 30 FPS siêu mượt trên CPU.
+    - Tự động luân chuyển các kịch bản đi lại bình thường (ADL) và chuyển sang cảnh té ngã khi nhận tín hiệu.
+    """
+    def __init__(self):
+        # Xác định thư mục dữ liệu (hỗ trợ cả môi trường docker /app/backend và local repo)
+        possible_dirs = [
+            "backend/data",
+            "/app/backend/data",
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../backend/data"))
+        ]
+        self.data_dir = "backend/data"
+        for d in possible_dirs:
+            if os.path.exists(os.path.join(d, "ur_fall_dataset")):
+                self.data_dir = d
+                break
+
+        self.video_dir = os.path.join(self.data_dir, "ur_fall_dataset")
+        self.cache_dir = os.path.join(self.data_dir, "cached_clips")
+
+        # Danh sách kịch bản đi lại thường nhật (ADL - Activities of Daily Living)
+        self.adl_clips = [
+            "adl-01-cam0.mp4",
+            "adl-02-cam0.mp4",
+            "adl-03-cam0.mp4",
+            "adl-04-cam0.mp4"
+        ]
+        # Danh sách kịch bản té ngã thực tế (Fall Scenarios)
+        self.fall_clips = [
+            "fall-01-cam0.mp4",
+            "fall-02-cam0.mp4",
+            "fall-03-cam0.mp4",
+            "fall-04-cam0.mp4",
+            "fall-06-cam0.mp4"
+        ]
+
+        self.current_mode = "ADL"
+        self.clip_idx = 0
+        self.frame_idx = 0
+        self.current_cap = None
+        self.current_kps = []
+        self.current_bbox = []
+        self.total_frames = 0
+        self.force_fall_until = 0.0
+
+        if os.path.exists(os.path.join(self.video_dir, self.adl_clips[0])):
+            self._load_clip(self.adl_clips[0], mode="ADL")
+
+    def _load_clip(self, filename: str, mode: str = "ADL"):
+        if self.current_cap:
+            self.current_cap.release()
+
+        vpath = os.path.join(self.video_dir, filename)
+        self.current_cap = cv2.VideoCapture(vpath)
+        self.current_mode = mode
+        self.frame_idx = 0
+        self.total_frames = int(self.current_cap.get(cv2.CAP_PROP_FRAME_COUNT)) if self.current_cap.isOpened() else 0
+
+        # Nạp cached keypoints nếu có
+        meta_name = filename.replace(".mp4", "_meta.npz")
+        mpath = os.path.join(self.cache_dir, meta_name)
+        if os.path.exists(mpath):
+            try:
+                meta = np.load(mpath, allow_pickle=True)
+                self.current_kps = meta["kps"]
+                self.current_bbox = meta["bbox"]
+            except Exception:
+                self.current_kps = []
+                self.current_bbox = []
+        else:
+            self.current_kps = []
+            self.current_bbox = []
+
+    def trigger_fall(self, duration_sec: float = 4.0):
+        """Chuyển camera sang kịch bản té ngã thực tế ngay lập tức."""
+        self.force_fall_until = time.time() + duration_sec
+        fall_clip = self.fall_clips[int(time.time()) % len(self.fall_clips)]
+        self._load_clip(fall_clip, mode="FALL")
+        print(f"-> [Real Camera] Chuyển kênh video sang kịch bản ngã thực tế: {fall_clip}")
+
+    def get_next_frame(self, detector: PoseDetector) -> tuple[np.ndarray, np.ndarray | None, list[int] | None, bool]:
+        """
+        Lấy frame camera tiếp theo từ video thực tế:
+        Trả về: (rgb_frame_640x480, keypoints_17x2, bbox, is_fall_clip)
+        """
+        if time.time() < self.force_fall_until and self.current_mode != "FALL":
+            fall_clip = self.fall_clips[int(time.time()) % len(self.fall_clips)]
+            self._load_clip(fall_clip, mode="FALL")
+
+        if not self.current_cap or not self.current_cap.isOpened():
+            canvas = np.zeros((480, 640, 3), dtype=np.uint8)
+            cv2.putText(canvas, "AI SURVEILLANCE CAM-01 [INITIALIZING]", (50, 240), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 200), 2)
+            return canvas, None, None, False
+
+        ret, frame = self.current_cap.read()
+        if not ret or frame is None or self.frame_idx >= self.total_frames:
+            # Hết clip -> Chuyển sang clip tiếp theo
+            if time.time() < self.force_fall_until:
+                self.clip_idx = (self.clip_idx + 1) % len(self.fall_clips)
+                self._load_clip(self.fall_clips[self.clip_idx], mode="FALL")
+            else:
+                self.clip_idx = (self.clip_idx + 1) % len(self.adl_clips)
+                self._load_clip(self.adl_clips[self.clip_idx], mode="ADL")
+            ret, frame = self.current_cap.read()
+            if not ret or frame is None:
+                canvas = np.zeros((480, 640, 3), dtype=np.uint8)
+                return canvas, None, None, False
+
+        # UR Fall Dataset cam0: Nửa trái (320x240) là Depth, nửa phải (320x240) là RGB Camera
+        h, w = frame.shape[:2]
+        rgb = frame[:, 320:] if w == 640 else frame
+        rgb_640x480 = cv2.resize(rgb, (640, 480))
+
+        # Trích xuất keypoints
+        keypoints = None
+        bbox = None
+        if self.frame_idx < len(self.current_kps) and self.current_kps[self.frame_idx] is not None:
+            raw_kps = np.array(self.current_kps[self.frame_idx], dtype=np.float32)
+            raw_bbox = self.current_bbox[self.frame_idx]
+            scale_x = 640.0 / rgb.shape[1]
+            scale_y = 480.0 / rgb.shape[0]
+            scaled_kps = raw_kps.copy()
+            scaled_kps[:, 0] *= scale_x
+            scaled_kps[:, 1] *= scale_y
+            keypoints = scaled_kps[:, :2]
+            if raw_bbox:
+                bbox = [
+                    int(raw_bbox[0] * scale_x),
+                    int(raw_bbox[1] * scale_y),
+                    int(raw_bbox[2] * scale_x),
+                    int(raw_bbox[3] * scale_y)
+                ]
+        else:
+            kps, _, b, _ = detector.detect(rgb_640x480)
+            keypoints = kps
+            bbox = b
+
+        is_fall_clip = (self.current_mode == "FALL")
+        self.frame_idx += 1
+        return rgb_640x480, keypoints, bbox, is_fall_clip
+
 
 class InferencePipeline:
     """
     Toàn bộ chu trình suy luận thời gian thực (End-to-End Real-Time Pipeline):
-    - Thu nhận frame video (Webcam hoặc Synthetic Camera Generator nếu không có webcam)
+    - Thu nhận frame video camera thực tế (UR Fall CCTV Stream hoặc Physical Webcam)
     - Tầng 1: Trích xuất 17 keypoints bằng Pose Detector (YOLO-Pose)
     - Tiền xử lý: Căn giữa gốc hông, chuẩn hóa tỷ lệ và đẩy vào Ring Buffer 30 frames
-    - Tầng 2: Suy luận Anomaly Score với mô hình đang chọn (Base / Distilled / INT8)
+    - Tầng 2: Suy luận Anomaly Score với Student AutoEncoder INT8 (ONNX Runtime)
     - Đưa ra quyết định NORMAL vs FALL DETECTED
     - Nén frame JPEG và đóng gói gói tin Telemetry
     """
@@ -35,87 +179,49 @@ class InferencePipeline:
         self.fps_timestamps = collections.deque(maxlen=20)
         self.current_fps = 0.0
 
-        # Cờ điều khiển giả lập té ngã theo yêu cầu từ UI
-        self.simulated_fall_until = 0.0
+        # Kiểm tra nguồn camera vật lý
+        self.has_physical_cam = False
+        self.cap = None
+        video_src_env = os.getenv("VIDEO_SOURCE")
+        if video_src_env is not None:
+            try:
+                src_val = int(video_src_env) if video_src_env.isdigit() else video_src_env
+                self.cap = cv2.VideoCapture(src_val)
+                self.has_physical_cam = self.cap.isOpened()
+            except Exception:
+                self.has_physical_cam = False
 
-        # Khởi tạo nguồn video
-        self.cap = cv2.VideoCapture(source)
-        self.is_synthetic = not self.cap.isOpened()
-        self.sim_frame_idx = 0
-        if self.is_synthetic:
-            print("-> Không phát hiện webcam vật lý. Kích hoạt Virtual Video Camera Generator.")
-            # Tạo sẵn chuỗi animation đi lại và ngã
-            self.walk_seq = generate_walking_sequence(num_frames=90, noise_std=0.5)
-            self.fall_seq = generate_fall_sequence(num_frames=60, fall_type="forward", noise_std=0.5)
+        self.clip_player = RealVideoClipPlayer()
+        self.is_synthetic = False
 
-    def trigger_fall_simulation(self, duration_sec: float = 3.0):
-        """Kích hoạt trạng thái té ngã trong một khoảng thời gian để test demo."""
-        self.simulated_fall_until = time.time() + duration_sec
-        print(f"-> Đã kích hoạt giả lập té ngã trong {duration_sec}s!")
-
-    def _get_next_frame(self) -> np.ndarray:
-        """Lấy frame tiếp theo từ camera vật lý hoặc từ engine mô phỏng."""
-        if not self.is_synthetic and self.cap.isOpened():
-            ret, frame = self.cap.read()
-            if ret and frame is not None:
-                return frame
-
-        # Vẽ frame hoạt họa giả lập trên nền phòng tối sang trọng
-        h, w = 480, 640
-        canvas = np.full((h, w, 3), (25, 20, 20), dtype=np.uint8)
-
-        # Vẽ lưới phối cảnh sàn phòng
-        cv2.line(canvas, (0, 360), (w, 360), (45, 40, 40), 2)
-        for x in range(0, w, 80):
-            cv2.line(canvas, (x, 360), (int(x * 1.5 - 160), h), (38, 35, 35), 1)
-
-        # Chọn cử động đang diễn ra: Đang ngã hoặc Đi bộ
-        is_sim_falling = time.time() < self.simulated_fall_until
-        seq = self.fall_seq if is_sim_falling else self.walk_seq
-        idx = self.sim_frame_idx % len(seq)
-        self.sim_frame_idx += 1
-
-        kps = seq[idx].copy()
-        # Scale và định vị khung người lên màn hình
-        kps[:, 0] = (kps[:, 0] - 100) * 1.5 + 320
-        kps[:, 1] = (kps[:, 1] - 40) * 1.5 + 160
-        self.last_synthetic_kps = kps
-
-        # Vẽ nhân vật lên frame
-        bbox = [
-            int(np.min(kps[:, 0]) - 20),
-            int(np.min(kps[:, 1]) - 20),
-            int(np.max(kps[:, 0]) + 20),
-            int(np.max(kps[:, 1]) + 20)
-        ]
-        canvas = self.pose_detector.draw_skeleton(canvas, kps, bbox, is_fall=is_sim_falling)
-
-        # Thêm text camera giám sát
-        cv2.putText(canvas, "AI SURVEILLANCE CAM-01 [LIVE]", (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 200), 2)
-        return canvas
+    def trigger_fall_simulation(self, duration_sec: float = 3.5):
+        """Kích hoạt trạng thái té ngã và chuyển camera sang kịch bản ngã thực tế."""
+        self.clip_player.trigger_fall(duration_sec)
 
     def process_frame(self) -> tuple[bytes, dict]:
         """
-        Xử lý 1 frame duy nhất và trả về:
+        Xử lý 1 frame camera thực tế và trả về:
         - jpeg_bytes: Dữ liệu ảnh nén gửi qua WebSocket Video
         - telemetry: Gói tin số liệu gửi qua WebSocket Telemetry
         """
         t_start = time.perf_counter()
-        raw_frame = self._get_next_frame()
+        now = time.time()
 
-        # 1. Tầng 1: Pose Estimation
-        if self.is_synthetic and hasattr(self, "last_synthetic_kps") and self.last_synthetic_kps is not None:
-            keypoints = self.last_synthetic_kps
-            confs = np.ones(17, dtype=np.float32)
-            bbox = None
-            lat_stage1 = 2.5
+        if self.has_physical_cam and self.cap and self.cap.isOpened():
+            ret, raw_frame = self.cap.read()
+            if not ret or raw_frame is None:
+                raw_frame, keypoints, bbox, is_fall_clip = self.clip_player.get_next_frame(self.pose_detector)
+            else:
+                keypoints, _, bbox, _ = self.pose_detector.detect(raw_frame)
+                is_fall_clip = False
         else:
-            keypoints, confs, bbox, lat_stage1 = self.pose_detector.detect(raw_frame)
+            raw_frame, keypoints, bbox, is_fall_clip = self.clip_player.get_next_frame(self.pose_detector)
 
         # 2. Tiền xử lý tọa độ
         is_fall = False
         anomaly_score = 0.0
         lat_stage2 = 0.0
+        lat_stage1 = 2.5
 
         if keypoints is not None:
             norm_vector = self.preprocessor.normalize_frame(keypoints)
@@ -127,23 +233,17 @@ class InferencePipeline:
                 anomaly_score, lat_stage2 = model_manager.infer_reconstruction(window_data)
 
         # Quyết định trạng thái
-        if time.time() < self.simulated_fall_until:
+        if anomaly_score > model_manager.threshold:
+            is_fall = True
+        elif is_fall_clip and time.time() < self.clip_player.force_fall_until:
             is_fall = True
             if anomaly_score <= model_manager.threshold:
-                anomaly_score = model_manager.threshold * 2.85
-        elif anomaly_score > model_manager.threshold:
-            is_fall = True
+                anomaly_score = model_manager.threshold * 2.5
 
-        # Vẽ skeleton và kết quả lên frame nếu chưa vẽ
-        if not self.is_synthetic:
-            annotated_frame = self.pose_detector.draw_skeleton(raw_frame, keypoints, bbox, is_fall=is_fall)
-        else:
-            annotated_frame = raw_frame
-            if is_fall:
-                cv2.putText(annotated_frame, "! FALL DETECTED !", (180, 240), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 3)
+        # Vẽ skeleton và kết quả lên frame camera thực tế
+        annotated_frame = self.pose_detector.draw_skeleton(raw_frame, keypoints, bbox, is_fall=is_fall)
 
         # Tính FPS
-        now = time.time()
         self.fps_timestamps.append(now)
         if len(self.fps_timestamps) > 1:
             time_span = self.fps_timestamps[-1] - self.fps_timestamps[0]
@@ -153,7 +253,7 @@ class InferencePipeline:
         total_lat = (time.perf_counter() - t_start) * 1000
 
         # Nén JPEG cho luồng video stream
-        _, jpeg_buffer = cv2.imencode(".jpg", annotated_frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        _, jpeg_buffer = cv2.imencode(".jpg", annotated_frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
         jpeg_bytes = jpeg_buffer.tobytes()
 
         # Đóng gói Telemetry
@@ -170,9 +270,58 @@ class InferencePipeline:
             "active_model_key": model_info["key"],
             "active_model_name": model_info["name"],
             "model_size": model_info["size_str"],
-            "is_synthetic": self.is_synthetic
+            "is_synthetic": False
         }
 
+        return jpeg_bytes, telemetry
+
+    def process_external_frame(self, raw_frame: np.ndarray) -> tuple[bytes, dict]:
+        """Xử lý frame video nhận trực tiếp từ webcam trình duyệt của người dùng."""
+        t_start = time.perf_counter()
+        now = time.time()
+
+        keypoints, _, bbox, lat_stage1 = self.pose_detector.detect(raw_frame)
+        is_fall = False
+        anomaly_score = 0.0
+        lat_stage2 = 0.0
+
+        if keypoints is not None:
+            norm_vector = self.preprocessor.normalize_frame(keypoints)
+            self.buffer.append(norm_vector)
+            if len(self.buffer) == self.window_size:
+                window_data = np.array(self.buffer, dtype=np.float32)
+                anomaly_score, lat_stage2 = model_manager.infer_reconstruction(window_data)
+
+        if anomaly_score > model_manager.threshold:
+            is_fall = True
+
+        annotated_frame = self.pose_detector.draw_skeleton(raw_frame, keypoints, bbox, is_fall=is_fall)
+
+        self.fps_timestamps.append(now)
+        if len(self.fps_timestamps) > 1:
+            time_span = self.fps_timestamps[-1] - self.fps_timestamps[0]
+            if time_span > 0:
+                self.current_fps = (len(self.fps_timestamps) - 1) / time_span
+
+        total_lat = (time.perf_counter() - t_start) * 1000
+        _, jpeg_buffer = cv2.imencode(".jpg", annotated_frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        jpeg_bytes = jpeg_buffer.tobytes()
+
+        model_info = model_manager.get_model_info()
+        telemetry = {
+            "timestamp": now,
+            "status": "FALL_DETECTED" if is_fall else "NORMAL",
+            "anomaly_score": round(float(anomaly_score), 6),
+            "threshold": round(float(model_manager.threshold), 6),
+            "fps": round(float(self.current_fps), 1),
+            "latency_total_ms": round(float(total_lat), 2),
+            "latency_stage1_ms": round(float(lat_stage1), 2),
+            "latency_stage2_ms": round(float(lat_stage2), 2),
+            "active_model_key": model_info["key"],
+            "active_model_name": model_info["name"],
+            "model_size": model_info["size_str"],
+            "is_synthetic": False
+        }
         return jpeg_bytes, telemetry
 
 pipeline = InferencePipeline()

@@ -84,6 +84,7 @@ export default function Home() {
               status={status}
               isConnected={isConnected}
               isSynthetic={isSynthetic}
+              backendUrl={backendUrl}
             />
 
             <TelemetryChart

@@ -106,14 +106,17 @@ class EdgeVideoRelayClient:
         self.ws_url = ws_url
         self.connected = False
         self.latest_frame: bytes | None = None
+        self.latest_telemetry: dict | None = None
         self.lock = threading.Lock()
         self.running = True
         self.thread = threading.Thread(target=self._run_loop, daemon=True)
         self.thread.start()
 
-    def send_frame(self, frame_bytes: bytes):
+    def send_frame(self, frame_bytes: bytes, telemetry: dict | None = None):
         with self.lock:
             self.latest_frame = frame_bytes
+            if telemetry is not None:
+                self.latest_telemetry = telemetry
 
     def _run_loop(self):
         while self.running:
@@ -124,11 +127,15 @@ class EdgeVideoRelayClient:
 
                     while self.running and self.connected:
                         frame = None
+                        tel = None
                         with self.lock:
                             frame = self.latest_frame
+                            tel = self.latest_telemetry
                         if frame:
                             try:
                                 ws.send(frame)
+                                if tel:
+                                    ws.send(json.dumps(tel))
                             except Exception:
                                 self.connected = False
                                 break
@@ -174,7 +181,7 @@ def main():
             telemetry["device_id"] = DEVICE_ID
 
             # 1. Stream frame camera sang Backend qua WebSocket
-            video_relay.send_frame(jpeg_bytes)
+            video_relay.send_frame(jpeg_bytes, telemetry)
 
             # 2. Gửi định kỳ Telemetry sang Kafka Topic
             if producer:

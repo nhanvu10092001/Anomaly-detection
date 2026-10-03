@@ -86,6 +86,50 @@ async def websocket_edge_feed(websocket: WebSocket, device_id: str):
     finally:
         ws_hub.unregister_edge_feed(device_id)
 
+@router.get("/api/video-feed")
+async def mjpeg_video_feed(device_id: str = "edge-device-01"):
+    """
+    Kênh luồng video MJPEG chuẩn (Universal HTTP Streaming):
+    Có thể nhúng trực tiếp vào thẻ <img src="..."> mà không lo lỗi giải mã blob hay WebSocket.
+    """
+    async def frame_generator():
+        while True:
+            frame = ws_hub.get_edge_frame(device_id)
+            if frame is None:
+                frame, _ = pipeline.process_frame()
+            yield (b"--frame\r\n"
+                   b"Content-Type: image/jpeg\r\n\r\n" + frame + b"\r\n")
+            await asyncio.sleep(0.035)
+
+    from fastapi.responses import StreamingResponse
+    return StreamingResponse(frame_generator(), media_type="multipart/x-mixed-replace; boundary=frame")
+
+@router.websocket("/ws/webcam-feed")
+async def websocket_webcam_feed(websocket: WebSocket):
+    """
+    Kênh tiếp nhận frame trực tiếp từ Webcam trình duyệt của người dùng:
+    - Frontend gửi mảng byte ảnh JPEG từ webcam laptop.
+    - AI Pipeline (YOLOv8-pose + Student INT8 ONNX) chạy trực tiếp trên frame webcam.
+    - Trả về frame JPEG đã vẽ khung xương và thông số telemetry cho frontend.
+    """
+    await websocket.accept()
+    import cv2
+    import numpy as np
+    try:
+        while True:
+            message = await websocket.receive()
+            if "bytes" in message and message["bytes"]:
+                raw_bytes = message["bytes"]
+                nparr = np.frombuffer(raw_bytes, np.uint8)
+                frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+                if frame is not None:
+                    out_jpeg, tel = pipeline.process_external_frame(frame)
+                    await websocket.send_bytes(out_jpeg)
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        print(f"[WS Webcam Feed Error]: {e}")
+
 @router.websocket("/ws/video")
 @router.websocket("/ws/video/{device_id}")
 async def websocket_video_endpoint(websocket: WebSocket, device_id: str = "edge-device-01"):
@@ -152,14 +196,18 @@ async def websocket_telemetry_endpoint(websocket: WebSocket, device_id: str = "e
             pass
 
     async def send_telemetry():
+        last_tel = None
         try:
             while True:
                 # Ưu tiên telemetry từ Edge Device
                 edge_tel = ws_hub.latest_telemetry.get(device_id)
                 if edge_tel:
                     await websocket.send_json(edge_tel)
+                elif last_tel:
+                    await websocket.send_json(last_tel)
                 else:
                     _, telemetry = pipeline.process_frame()
+                    last_tel = telemetry
                     await websocket.send_json(telemetry)
                 await asyncio.sleep(0.05)
         except WebSocketDisconnect:
