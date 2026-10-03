@@ -18,7 +18,7 @@ export default function MetricsHUD({ telemetry }: MetricsHUDProps) {
   const deviceId = telemetry?.device_id ?? 'edge-device-01';
 
   const fpsColor =
-    fps >= 25 ? 'text-emerald-400' : fps >= 15 ? 'text-amber-400' : 'text-rose-400';
+    fps >= 8 ? 'text-emerald-400' : fps >= 5 ? 'text-amber-400' : 'text-rose-400';
 
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col gap-4 shadow-lg">
@@ -36,9 +36,12 @@ export default function MetricsHUD({ telemetry }: MetricsHUDProps) {
       <div className="grid grid-cols-2 gap-3">
         {/* Card FPS */}
         <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 flex flex-col justify-between">
-          <span className="text-xs text-slate-400 flex items-center gap-1.5">
-            <Zap className="w-3.5 h-3.5 text-amber-400" />
-            Tốc độ xử lý (FPS)
+          <span className="text-xs text-slate-400 flex items-center justify-between">
+            <span className="flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-amber-400" />
+              Tốc độ xử lý
+            </span>
+            <span className="text-[10px] text-slate-500 font-mono">Chuẩn 10 FPS</span>
           </span>
           <div className="flex items-baseline gap-1 mt-1">
             <span className={`text-2xl font-bold font-mono ${fpsColor}`}>{fps.toFixed(1)}</span>

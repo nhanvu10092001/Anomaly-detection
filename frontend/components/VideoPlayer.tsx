@@ -122,7 +122,7 @@ export default function VideoPlayer({
             }
           }
         }
-      }, 50); // ~20 FPS
+      }, 100); // ~10 FPS
 
       webcamIntervalRef.current = interval;
       setIsWebcamMode(true);
@@ -226,7 +226,7 @@ export default function VideoPlayer({
           AI Engine: YOLOv8n-Pose (17 Keypoints) + Student AutoEncoder INT8 (ONNX)
         </span>
         <span className="hidden sm:inline-block text-cyan-400/90">
-          640x480 @ 30 FPS • {isWebcamMode ? 'Browser Webcam Feed' : 'Edge Device CCTV Feed'}
+          640x480 @ 10 FPS • {isWebcamMode ? 'Browser Webcam Feed' : 'Edge Device CCTV Feed'}
         </span>
       </div>
 

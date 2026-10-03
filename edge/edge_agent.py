@@ -139,7 +139,7 @@ class EdgeVideoRelayClient:
                             except Exception:
                                 self.connected = False
                                 break
-                        time.sleep(0.035) # ~28-30 FPS
+                        time.sleep(0.1) # 10 FPS
             except Exception:
                 self.connected = False
                 time.sleep(3) # Thử kết nối lại sau 3s
@@ -239,7 +239,7 @@ def main():
                         except Exception as e:
                             print(f"[Kafka Send Alert Error]: {e}")
 
-            time.sleep(0.035)
+            time.sleep(0.1) # 10 FPS
     except KeyboardInterrupt:
         print("-> Đang dừng Edge Agent...")
     finally:

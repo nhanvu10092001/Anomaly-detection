@@ -99,7 +99,7 @@ async def mjpeg_video_feed(device_id: str = "edge-device-01"):
                 frame, _ = pipeline.process_frame()
             yield (b"--frame\r\n"
                    b"Content-Type: image/jpeg\r\n\r\n" + frame + b"\r\n")
-            await asyncio.sleep(0.035)
+            await asyncio.sleep(0.1) # 10 FPS
 
     from fastapi.responses import StreamingResponse
     return StreamingResponse(frame_generator(), media_type="multipart/x-mixed-replace; boundary=frame")
@@ -147,8 +147,8 @@ async def websocket_video_endpoint(websocket: WebSocket, device_id: str = "edge-
             else:
                 jpeg_bytes, _ = pipeline.process_frame()
                 await websocket.send_bytes(jpeg_bytes)
-            # 25-30 FPS
-            await asyncio.sleep(0.035)
+            # 10 FPS
+            await asyncio.sleep(0.1)
     except WebSocketDisconnect:
         pass
     except Exception as e:
@@ -209,7 +209,7 @@ async def websocket_telemetry_endpoint(websocket: WebSocket, device_id: str = "e
                     _, telemetry = pipeline.process_frame()
                     last_tel = telemetry
                     await websocket.send_json(telemetry)
-                await asyncio.sleep(0.05)
+                await asyncio.sleep(0.1) # 10 FPS
         except WebSocketDisconnect:
             pass
         except Exception:
