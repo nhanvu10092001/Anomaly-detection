@@ -6,12 +6,14 @@ from backend.app.db.session import init_db
 from backend.app.workers.kafka_consumer import kafka_worker
 from backend.app.core.ws_hub import ws_hub
 
+from httpx import AsyncClient, ASGITransport
+
 @pytest.mark.anyio
 async def test_kafka_alert_processing_and_db_save():
     # Khởi tạo bảng DB
     await init_db()
 
-    with TestClient(app) as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         # Giả lập nhận alert từ Kafka
         test_alert = {
             "event_id": f"test_evt_{int(time.time() * 1000)}",
@@ -29,7 +31,7 @@ async def test_kafka_alert_processing_and_db_save():
         await kafka_worker._process_alert(test_alert)
 
         # Kiểm tra API /api/events trả về sự kiện vừa lưu
-        resp = client.get("/api/events")
+        resp = await client.get("/api/events")
         assert resp.status_code == 200
         data = resp.json()
         assert data["total"] >= 1
@@ -37,13 +39,13 @@ async def test_kafka_alert_processing_and_db_save():
         assert found
 
         # Kiểm tra API /api/events/stats
-        stats_resp = client.get("/api/events/stats")
+        stats_resp = await client.get("/api/events/stats")
         assert stats_resp.status_code == 200
         stats = stats_resp.json()
         assert stats["total_falls"] >= 1
 
         # Kiểm tra API acknowledge
-        ack_resp = client.post(f"/api/events/{test_alert['event_id']}/acknowledge")
+        ack_resp = await client.post(f"/api/events/{test_alert['event_id']}/acknowledge")
         assert ack_resp.status_code == 200
         assert ack_resp.json()["success"] is True
         assert ack_resp.json()["event"]["status"] == "RESOLVED"
