@@ -29,12 +29,15 @@ class PosePreprocessor:
         # Tính torso size để chuẩn hóa tỷ lệ
         left_shoulder, right_shoulder = pts[5], pts[6]
         mid_shoulder = (left_shoulder + right_shoulder) / 2.0
-        torso_size = np.linalg.norm(mid_shoulder - mid_hip)
-        if torso_size < 1e-4:
-            torso_size = np.max(np.abs(centered)) + 1e-4
+        torso_size = float(np.linalg.norm(mid_shoulder - mid_hip))
+        if torso_size < 15.0:
+            # Fallback nếu vai và hông bị trùng/quá gần (cúi gập người, nằm ngang)
+            max_dist = float(np.max(np.linalg.norm(centered, axis=1)))
+            torso_size = max(max_dist, 15.0)
 
         normalized = centered / torso_size
-        return normalized.flatten()  # Vector 34 chiều (17 * 2)
+        normalized = np.clip(normalized, -3.0, 3.0)
+        return normalized.flatten().astype(np.float32)  # Vector 34 chiều (17 * 2)
 
     def create_sliding_windows(self, sequence: np.ndarray, step: int = 1) -> np.ndarray:
         """

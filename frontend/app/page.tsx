@@ -8,22 +8,27 @@ import TelemetryChart from '@/components/TelemetryChart';
 import MetricsHUD from '@/components/MetricsHUD';
 import ModelSwitcher from '@/components/ModelSwitcher';
 import AlertBanner from '@/components/AlertBanner';
+import EventLogsTable from '@/components/EventLogsTable';
 
 export default function Home() {
+  const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
   const {
     frameUrl,
     telemetry,
     scoreHistory,
     isConnected,
+    alerts,
     switchModel,
-    triggerFall
-  } = useWebSocketStream('http://localhost:8000');
+    triggerFall,
+    acknowledgeAlert
+  } = useWebSocketStream(backendUrl);
 
   const status = telemetry?.status ?? 'NORMAL';
   const anomalyScore = telemetry?.anomaly_score ?? 0;
-  const threshold = telemetry?.threshold ?? 0.011243;
+  const threshold = telemetry?.threshold ?? 0.023158;
   const activeModelKey = telemetry?.active_model_key ?? 'int8_quantized';
-  const isSynthetic = telemetry?.is_synthetic ?? true;
+  const isSynthetic = telemetry?.is_synthetic ?? false;
+  const deviceId = telemetry?.device_id ?? 'edge-device-01';
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-slate-950">
@@ -40,11 +45,11 @@ export default function Home() {
                   Edge AIoT Fall Detection System
                 </h1>
                 <span className="text-[10px] uppercase font-mono font-bold tracking-wider px-2 py-0.5 rounded-full bg-cyan-950 text-cyan-400 border border-cyan-800">
-                  End-to-End
+                  Kafka + MinIO + DB
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Two-Stage Lightweight Anomaly Detection with Distillation, Pruning & INT8 Quantization
+                Stage 1 YOLO-Pose + Stage 2 Student INT8 Anomaly Detection on Edge Device ({deviceId})
               </p>
             </div>
           </div>
@@ -53,13 +58,13 @@ export default function Home() {
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800">
               <Radio className={`w-3.5 h-3.5 ${isConnected ? 'text-emerald-400 animate-pulse' : 'text-slate-500'}`} />
               <span className="text-slate-300 font-mono">
-                {isConnected ? 'Edge Gateway: Connected' : 'Edge Gateway: Offline'}
+                {isConnected ? `Edge Gateway: Connected (${deviceId})` : 'Edge Gateway: Offline'}
               </span>
             </div>
 
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-300">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span>AIoT Final Project</span>
+              <span>AIoT Project</span>
             </div>
           </div>
         </div>
@@ -74,7 +79,7 @@ export default function Home() {
           threshold={threshold}
         />
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Cột trái: Video Player & Telemetry Chart */}
           <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-5">
             <VideoPlayer
@@ -104,11 +109,17 @@ export default function Home() {
             />
           </div>
         </div>
+
+        {/* Bảng Lịch Sử Sự Cố Té Ngã (Kafka Consumer -> PostgreSQL DB + MinIO Snapshots) */}
+        <EventLogsTable
+          alerts={alerts}
+          onAcknowledge={acknowledgeAlert}
+        />
       </main>
 
       {/* Footer */}
       <footer className="border-t border-slate-900 px-6 py-3 text-center text-xs text-slate-500">
-        AIoT Project: Pose-based Anomaly Detection on Edge Devices | Real-time WebSocket dual-streaming
+        AIoT Project: Edge AI Fall Detection with Kafka Event Streaming, MinIO Object Storage & PostgreSQL
       </footer>
     </div>
   );

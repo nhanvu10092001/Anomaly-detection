@@ -15,6 +15,20 @@ export interface TelemetryData {
   active_model_name: string;
   model_size: string;
   is_synthetic: boolean;
+  device_id?: string;
+}
+
+export interface FallAlert {
+  event_id: string;
+  device_id: string;
+  timestamp: number;
+  event_type: string;
+  anomaly_score: number;
+  threshold: number;
+  snapshot_url: string;
+  snapshot_key?: string;
+  model_used?: string;
+  acknowledged?: boolean;
 }
 
 export function useWebSocketStream(backendUrl: string = 'http://localhost:8000') {
@@ -22,6 +36,8 @@ export function useWebSocketStream(backendUrl: string = 'http://localhost:8000')
   const [telemetry, setTelemetry] = useState<TelemetryData | null>(null);
   const [scoreHistory, setScoreHistory] = useState<number[]>([]);
   const [isConnected, setIsConnected] = useState<boolean>(false);
+  const [alerts, setAlerts] = useState<FallAlert[]>([]);
+  const [latestAlert, setLatestAlert] = useState<FallAlert | null>(null);
 
   const videoWsRef = useRef<WebSocket | null>(null);
   const telemetryWsRef = useRef<WebSocket | null>(null);
@@ -29,6 +45,25 @@ export function useWebSocketStream(backendUrl: string = 'http://localhost:8000')
 
   // Chuyển http:// sang ws://
   const wsBase = backendUrl.replace(/^http/, 'ws');
+
+  // Nạp lịch sử sự kiện từ REST API ban đầu
+  const fetchEventHistory = useCallback(async () => {
+    try {
+      const res = await fetch(`${backendUrl}/api/events?limit=20`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json.events) {
+          setAlerts(json.events);
+        }
+      }
+    } catch (err) {
+      console.warn('Không thể nạp lịch sử sự kiện:', err);
+    }
+  }, [backendUrl]);
+
+  useEffect(() => {
+    fetchEventHistory();
+  }, [fetchEventHistory]);
 
   useEffect(() => {
     let isMounted = true;
@@ -57,22 +92,37 @@ export function useWebSocketStream(backendUrl: string = 'http://localhost:8000')
       if (isMounted) setIsConnected(false);
     };
 
-    // 2. Kênh WebSocket Telemetry (/ws/telemetry)
+    // 2. Kênh WebSocket Telemetry & Kafka Alert Push (/ws/telemetry)
     const telemetryWs = new WebSocket(`${wsBase}/ws/telemetry`);
     telemetryWsRef.current = telemetryWs;
 
     telemetryWs.onmessage = (event) => {
       try {
-        const data: TelemetryData = JSON.parse(event.data);
+        const parsed = JSON.parse(event.data);
+
+        // Trường hợp là gói tin cảnh báo té ngã từ Kafka Worker
+        if (parsed.type === 'NEW_FALL_ALERT' && parsed.data) {
+          const alertItem: FallAlert = parsed.data;
+          if (isMounted) {
+            setLatestAlert(alertItem);
+            setAlerts((prev) => [alertItem, ...prev.filter(a => a.event_id !== alertItem.event_id)]);
+          }
+          return;
+        }
+
+        // Trường hợp là gói tin Telemetry thông thường
+        const data: TelemetryData = parsed;
         if (isMounted) {
           setTelemetry(data);
-          setScoreHistory((prev) => {
-            const next = [...prev, data.anomaly_score];
-            return next.length > 50 ? next.slice(next.length - 50) : next;
-          });
+          if (typeof data.anomaly_score === 'number') {
+            setScoreHistory((prev) => {
+              const next = [...prev, data.anomaly_score];
+              return next.length > 50 ? next.slice(next.length - 50) : next;
+            });
+          }
         }
       } catch (err) {
-        console.error('Lỗi parse telemetry:', err);
+        console.error('Lỗi parse socket data:', err);
       }
     };
 
@@ -104,12 +154,31 @@ export function useWebSocketStream(backendUrl: string = 'http://localhost:8000')
     }
   }, []);
 
+  const acknowledgeAlert = useCallback(async (eventId: string) => {
+    try {
+      const res = await fetch(`${backendUrl}/api/events/${eventId}/acknowledge`, { method: 'POST' });
+      if (res.ok) {
+        setAlerts((prev) =>
+          prev.map((a) => (a.event_id === eventId ? { ...a, acknowledged: true } : a))
+        );
+        if (latestAlert?.event_id === eventId) {
+          setLatestAlert(null);
+        }
+      }
+    } catch (err) {
+      console.error('Lỗi xác nhận alert:', err);
+    }
+  }, [backendUrl, latestAlert]);
+
   return {
     frameUrl,
     telemetry,
     scoreHistory,
     isConnected,
+    alerts,
+    latestAlert,
     switchModel,
-    triggerFall
+    triggerFall,
+    acknowledgeAlert
   };
 }

@@ -25,6 +25,9 @@ services:
       - MINIO_ENDPOINT=file-storage:9000
       - MINIO_ACCESS_KEY=minioadmin
       - MINIO_SECRET_KEY=minioadmin
+      - MINIO_BUCKET=fall-snapshots
+      - MINIO_PUBLIC_URL=http://localhost:9000
+      - BACKEND_WS_URL=ws://backend:8000/ws/edge-feed/edge-device-01
     # Giới hạn phần cứng nghiêm ngặt mô phỏng Edge SBC (Raspberry Pi 5 / Jetson Nano)
     deploy:
       resources:
@@ -37,6 +40,7 @@ services:
     depends_on:
       - message-queue
       - file-storage
+      - backend
 
   # =================================================================
   # 2. CENTRAL BACKEND SERVER (FASTAPI)

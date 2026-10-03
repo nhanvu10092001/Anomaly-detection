@@ -1,7 +1,9 @@
 import asyncio
+import json
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException
 from pydantic import BaseModel
 from backend.app.core.model_manager import model_manager
+from backend.app.core.ws_hub import ws_hub
 from backend.app.engine.pipeline import pipeline
 
 router = APIRouter()
@@ -41,32 +43,78 @@ def simulate_fall(req: SimulateFallRequest):
         "message": f"Kích hoạt mô phỏng té ngã trong {req.duration_sec}s"
     }
 
-@router.websocket("/ws/video")
-async def websocket_video_endpoint(websocket: WebSocket):
+@router.websocket("/ws/edge-feed/{device_id}")
+async def websocket_edge_feed(websocket: WebSocket, device_id: str):
     """
-    Kênh 1: WebSocket Video Stream
-    Truyền chuỗi nhị phân ảnh JPEG (Binary Frame) theo thời gian thực tới Client Canvas.
+    Kênh nhận stream từ Edge Device:
+    Edge Device gửi mảng nhị phân JPEG và thông tin telemetry lên Backend để relay tới Frontend.
+    """
+    await websocket.accept()
+    print(f"-> [WS Edge Feed]: Thiết bị {device_id} đã kết nối phát luồng video.")
+    try:
+        while True:
+            message = await websocket.receive()
+            if "bytes" in message and message["bytes"]:
+                ws_hub.update_edge_frame(device_id, message["bytes"])
+            elif "text" in message and message["text"]:
+                try:
+                    data = json.loads(message["text"])
+                    current_frame = ws_hub.get_edge_frame(device_id) or b""
+                    ws_hub.update_edge_frame(device_id, current_frame, data)
+                except Exception:
+                    pass
+    except WebSocketDisconnect:
+        print(f"-> [WS Edge Feed]: Thiết bị {device_id} đã ngắt kết nối phát luồng.")
+    except Exception as e:
+        print(f"[WS Edge Feed Error]: {e}")
+
+@router.websocket("/ws/video")
+@router.websocket("/ws/video/{device_id}")
+async def websocket_video_endpoint(websocket: WebSocket, device_id: str = "edge-device-01"):
+    """
+    Kênh 1: WebSocket Video Stream tới Frontend Client
+    - Nếu có Edge Device đang phát luồng: Chuyển tiếp (Relay) frame thực tế từ Edge Device.
+    - Nếu chưa có Edge Device: Fallback chạy pipeline video mô phỏng cục bộ.
     """
     await websocket.accept()
     try:
         while True:
-            jpeg_bytes, _ = pipeline.process_frame()
-            await websocket.send_bytes(jpeg_bytes)
-            # Giới hạn nhịp truyền khoảng 25-30 FPS để bảo vệ băng thông
+            edge_frame = ws_hub.get_edge_frame(device_id)
+            if edge_frame is not None:
+                await websocket.send_bytes(edge_frame)
+            else:
+                jpeg_bytes, _ = pipeline.process_frame()
+                await websocket.send_bytes(jpeg_bytes)
+            # 25-30 FPS
             await asyncio.sleep(0.035)
     except WebSocketDisconnect:
         pass
     except Exception as e:
         print(f"[WS Video Error]: {e}")
 
+@router.websocket("/ws/alerts")
+async def websocket_alerts_endpoint(websocket: WebSocket):
+    """
+    Kênh chuyên dụng nhận sự cố khẩn cấp (Push Alerts từ Kafka Consumer tới Frontend).
+    """
+    await ws_hub.register_alert_client(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        ws_hub.unregister_alert_client(websocket)
+
 @router.websocket("/ws/telemetry")
-async def websocket_telemetry_endpoint(websocket: WebSocket):
+async def websocket_telemetry_endpoint(websocket: WebSocket, device_id: str = "edge-device-01"):
     """
     Kênh 2: WebSocket Telemetry & Control (Song công Full-Duplex)
-    - Gửi liên tục gói tin JSON metrics (FPS, Latency, Anomaly Score, Status)
-    - Nhận lệnh điều khiển từ Frontend (Đổi mô hình, kích hoạt ngã)
+    - Nhận lệnh điều khiển từ Frontend
+    - Gửi telemetry thực tế từ Edge (nếu có) hoặc pipeline cục bộ
+    - Đồng thời nhận cảnh báo té ngã từ Kafka
     """
-    await websocket.accept()
+    await ws_hub.register_alert_client(websocket)
 
     async def receive_commands():
         try:
@@ -88,22 +136,28 @@ async def websocket_telemetry_endpoint(websocket: WebSocket):
     async def send_telemetry():
         try:
             while True:
-                _, telemetry = pipeline.process_frame()
-                await websocket.send_json(telemetry)
-                # Tần số gửi telemetry 15-20 Hz
+                # Ưu tiên telemetry từ Edge Device
+                edge_tel = ws_hub.latest_telemetry.get(device_id)
+                if edge_tel:
+                    await websocket.send_json(edge_tel)
+                else:
+                    _, telemetry = pipeline.process_frame()
+                    await websocket.send_json(telemetry)
                 await asyncio.sleep(0.05)
         except WebSocketDisconnect:
             pass
         except Exception:
             pass
 
-    # Chạy đồng thời cả 2 tác vụ gửi số liệu và nhận lệnh
     receiver_task = asyncio.create_task(receive_commands())
     sender_task = asyncio.create_task(send_telemetry())
 
-    done, pending = await asyncio.wait(
-        [receiver_task, sender_task],
-        return_when=asyncio.FIRST_COMPLETED
-    )
-    for task in pending:
-        task.cancel()
+    try:
+        done, pending = await asyncio.wait(
+            [receiver_task, sender_task],
+            return_when=asyncio.FIRST_COMPLETED
+        )
+        for task in pending:
+            task.cancel()
+    finally:
+        ws_hub.unregister_alert_client(websocket)

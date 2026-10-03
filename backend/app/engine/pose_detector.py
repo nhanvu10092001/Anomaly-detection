@@ -1,6 +1,7 @@
 import time
 import numpy as np
 import cv2
+import torch
 from ultralytics import YOLO
 
 class PoseDetector:

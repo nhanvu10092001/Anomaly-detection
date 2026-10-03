@@ -1,12 +1,37 @@
+import asyncio
 import time
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
 from backend.app.core.config import settings
+from backend.app.db.session import init_db
+from backend.app.workers.kafka_consumer import kafka_worker
 from backend.app.api.websocket_routes import router as ws_router
+from backend.app.api.event_routes import router as event_router
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # 1. Khởi tạo Database Tables (nếu chưa có)
+    try:
+        await init_db()
+        print("✓ [Database]: Đã khởi tạo schema bảng fall_events thành công.")
+    except Exception as e:
+        print(f"[Database Init Warning]: {e}")
+
+    # 2. Khởi chạy Kafka Alert Consumer Background Worker
+    loop = asyncio.get_running_loop()
+    kafka_worker.start(loop)
+
+    yield
+
+    # 3. Dọn dẹp tài nguyên khi dừng server
+    kafka_worker.stop()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
-    openapi_url=f"{settings.API_V1_STR}/openapi.json"
+    openapi_url=f"{settings.API_V1_STR}/openapi.json",
+    lifespan=lifespan
 )
 
 app.add_middleware(
@@ -18,12 +43,14 @@ app.add_middleware(
 )
 
 app.include_router(ws_router)
+app.include_router(event_router)
 
 @app.get("/health")
 def health_check():
     return {
         "status": "healthy",
-        "timestamp": time.time()
+        "timestamp": time.time(),
+        "kafka_connected": kafka_worker.running
     }
 
 @app.get(f"{settings.API_V1_STR}/info")
@@ -32,5 +59,7 @@ def system_info():
         "project": settings.PROJECT_NAME,
         "sliding_window": settings.SLIDING_WINDOW_SIZE,
         "keypoints": settings.NUM_KEYPOINTS,
-        "default_threshold": settings.ANOMALY_THRESHOLD
+        "default_threshold": settings.ANOMALY_THRESHOLD,
+        "kafka_topic_alerts": settings.KAFKA_TOPIC_ALERTS,
+        "minio_bucket": settings.MINIO_BUCKET
     }
