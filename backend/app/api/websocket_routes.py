@@ -2,6 +2,7 @@ import asyncio
 import json
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException
 from pydantic import BaseModel
+from backend.app.core.config import settings
 from backend.app.core.model_manager import model_manager
 from backend.app.core.ws_hub import ws_hub
 from backend.app.engine.pipeline import pipeline
@@ -40,6 +41,18 @@ async def simulate_fall(req: SimulateFallRequest):
     pipeline.trigger_fall_simulation(req.duration_sec)
     for dev_id in list(ws_hub.edge_connections.keys()):
         await ws_hub.send_command_to_edge(dev_id, {"command": "TRIGGER_FALL", "duration_sec": req.duration_sec})
+    
+    try:
+        from kafka import KafkaProducer
+        producer = KafkaProducer(
+            bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS.split(","),
+            value_serializer=lambda v: json.dumps(v).encode("utf-8")
+        )
+        producer.send("aiot.commands", {"command": "TRIGGER_FALL", "duration_sec": req.duration_sec})
+        producer.flush(timeout=2)
+    except Exception:
+        pass
+
     return {
         "success": True,
         "message": f"Kích hoạt mô phỏng té ngã trong {req.duration_sec}s"
