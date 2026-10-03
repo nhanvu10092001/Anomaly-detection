@@ -6,7 +6,7 @@ import uuid
 import threading
 from kafka import KafkaProducer
 from minio import Minio
-import websocket
+from websockets.sync.client import connect as ws_connect
 from backend.app.engine.pipeline import pipeline
 from edge.audio_alarm import EdgeAudioAlarm
 
@@ -75,7 +75,6 @@ class EdgeVideoRelayClient:
     """Luồng WebSocket client đẩy trực tiếp frame camera JPEG lên Backend server."""
     def __init__(self, ws_url: str):
         self.ws_url = ws_url
-        self.ws = None
         self.connected = False
         self.latest_frame: bytes | None = None
         self.lock = threading.Lock()
@@ -90,33 +89,27 @@ class EdgeVideoRelayClient:
     def _run_loop(self):
         while self.running:
             try:
-                self.ws = websocket.WebSocket()
-                self.ws.connect(self.ws_url, timeout=5)
-                self.connected = True
-                print(f"✓ [Edge Streamer] Đã kết nối WebSocket tới Backend tại {self.ws_url}")
+                with ws_connect(self.ws_url, open_timeout=5) as ws:
+                    self.connected = True
+                    print(f"✓ [Edge Streamer] Đã kết nối WebSocket tới Backend tại {self.ws_url}")
 
-                while self.running and self.connected:
-                    frame = None
-                    with self.lock:
-                        frame = self.latest_frame
-                    if frame:
-                        try:
-                            self.ws.send_binary(frame)
-                        except Exception:
-                            self.connected = False
-                            break
-                    time.sleep(0.035) # ~28-30 FPS
+                    while self.running and self.connected:
+                        frame = None
+                        with self.lock:
+                            frame = self.latest_frame
+                        if frame:
+                            try:
+                                ws.send(frame)
+                            except Exception:
+                                self.connected = False
+                                break
+                        time.sleep(0.035) # ~28-30 FPS
             except Exception:
                 self.connected = False
                 time.sleep(3) # Thử kết nối lại sau 3s
 
     def close(self):
         self.running = False
-        if self.ws:
-            try:
-                self.ws.close()
-            except Exception:
-                pass
 
 def main():
     print("==================================================")
