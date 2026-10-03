@@ -21,7 +21,7 @@ class FallEvent(Base):
     model_used = Column(String(50), default="student_int8")
     status = Column(String(20), default="UNRESOLVED")  # UNRESOLVED, CONFIRMED, FALSE_ALARM
     acknowledged = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
     def to_dict(self):
         return {

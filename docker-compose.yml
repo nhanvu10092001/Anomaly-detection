@@ -32,6 +32,7 @@ services:
       - PYTHONUNBUFFERED=1
     volumes:
       - ./edge:/app/edge
+      - ./backend:/app/backend
     # Giới hạn phần cứng nghiêm ngặt mô phỏng Edge SBC (Raspberry Pi 5 / Jetson Nano)
     deploy:
       resources:

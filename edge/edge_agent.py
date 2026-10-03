@@ -71,6 +71,35 @@ def setup_kafka_producer() -> KafkaProducer | None:
             time.sleep(2)
     return None
 
+KAFKA_TOPIC_COMMANDS = os.getenv("KAFKA_TOPIC_COMMANDS", "aiot.commands")
+
+def start_command_listener(pipeline):
+    """Luồng lắng nghe lệnh điều khiển từ Backend qua Kafka (không ảnh hưởng tới WebSocket video)."""
+    def _worker():
+        from kafka import KafkaConsumer
+        for _ in range(10):
+            try:
+                consumer = KafkaConsumer(
+                    KAFKA_TOPIC_COMMANDS,
+                    bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS.split(","),
+                    value_deserializer=lambda m: json.loads(m.decode("utf-8")),
+                    group_id=f"edge-cmd-{DEVICE_ID}-{int(time.time())}",
+                    auto_offset_reset="latest"
+                )
+                print(f"✓ [Edge Command Listener] Đang lắng nghe lệnh tại topic '{KAFKA_TOPIC_COMMANDS}'")
+                for msg in consumer:
+                    val = msg.value
+                    if val.get("command") == "TRIGGER_FALL":
+                        dur = float(val.get("duration_sec", 3.0))
+                        pipeline.trigger_fall_simulation(dur)
+                        print(f"⚡ [Edge Command Listener] Nhận lệnh TRIGGER_FALL {dur}s!")
+                break
+            except Exception as e:
+                time.sleep(2)
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+
 class EdgeVideoRelayClient:
     """Luồng WebSocket client đẩy trực tiếp frame camera JPEG lên Backend server."""
     def __init__(self, ws_url: str):
@@ -92,22 +121,6 @@ class EdgeVideoRelayClient:
                 with ws_connect(self.ws_url, open_timeout=5) as ws:
                     self.connected = True
                     print(f"✓ [Edge Streamer] Đã kết nối WebSocket tới Backend tại {self.ws_url}")
-
-                    # Luồng nhận command từ Backend (ví dụ kích hoạt test ngã)
-                    def _command_listener():
-                        try:
-                            for msg in ws:
-                                if isinstance(msg, str):
-                                    data = json.loads(msg)
-                                    if data.get("command") == "TRIGGER_FALL":
-                                        dur = float(data.get("duration_sec", 3.0))
-                                        pipeline.trigger_fall_simulation(dur)
-                                        print(f"⚡ [Edge] Đã nhận lệnh TRIGGER_FALL {dur}s từ Backend!")
-                        except Exception:
-                            pass
-
-                    t_listener = threading.Thread(target=_command_listener, daemon=True)
-                    t_listener.start()
 
                     while self.running and self.connected:
                         frame = None
@@ -139,6 +152,7 @@ def main():
     minio_client = setup_minio()
     video_relay = EdgeVideoRelayClient(BACKEND_WS_URL)
     audio_alarm = EdgeAudioAlarm(cooldown=3.0)
+    start_command_listener(pipeline)
 
     last_alert_time = 0.0
     alert_cooldown = 3.0 # Không spam alert trong vòng 3s

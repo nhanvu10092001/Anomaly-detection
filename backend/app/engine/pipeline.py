@@ -126,11 +126,13 @@ class InferencePipeline:
                 window_data = np.array(self.buffer, dtype=np.float32)
                 anomaly_score, lat_stage2 = model_manager.infer_reconstruction(window_data)
 
-                # Quyết định trạng thái
-                if anomaly_score > model_manager.threshold or time.time() < self.simulated_fall_until:
-                    is_fall = True
-                    if time.time() < self.simulated_fall_until and anomaly_score <= model_manager.threshold:
-                        anomaly_score = model_manager.threshold * 2.85
+        # Quyết định trạng thái
+        if time.time() < self.simulated_fall_until:
+            is_fall = True
+            if anomaly_score <= model_manager.threshold:
+                anomaly_score = model_manager.threshold * 2.85
+        elif anomaly_score > model_manager.threshold:
+            is_fall = True
 
         # Vẽ skeleton và kết quả lên frame nếu chưa vẽ
         if not self.is_synthetic:
