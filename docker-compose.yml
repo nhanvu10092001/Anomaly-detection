@@ -28,6 +28,9 @@ services:
       - MINIO_BUCKET=fall-snapshots
       - MINIO_PUBLIC_URL=http://localhost:9000
       - BACKEND_WS_URL=ws://backend:8000/ws/edge-feed/edge-device-01
+      - ENABLE_AUDIO_ALARM=true
+    volumes:
+      - ./edge:/app/edge
     # Giới hạn phần cứng nghiêm ngặt mô phỏng Edge SBC (Raspberry Pi 5 / Jetson Nano)
     deploy:
       resources:
@@ -105,7 +108,7 @@ services:
   # 5. OBJECT STORAGE (MINIO - S3 COMPATIBLE CHO VIDEO/SNAPSHOTS)
   # =================================================================
   file-storage:
-    image: minio/minio:latest
+    image: quay.io/minio/minio:latest
     container_name: aiot-minio-storage
     restart: unless-stopped
     networks:

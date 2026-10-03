@@ -8,6 +8,7 @@ from kafka import KafkaProducer
 from minio import Minio
 import websocket
 from backend.app.engine.pipeline import pipeline
+from edge.audio_alarm import EdgeAudioAlarm
 
 DEVICE_ID = os.getenv("DEVICE_ID", "edge-device-01")
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "message-queue:9092")
@@ -128,6 +129,7 @@ def main():
     producer = setup_kafka_producer()
     minio_client = setup_minio()
     video_relay = EdgeVideoRelayClient(BACKEND_WS_URL)
+    audio_alarm = EdgeAudioAlarm(cooldown=3.0)
 
     last_alert_time = 0.0
     alert_cooldown = 3.0 # Không spam alert trong vòng 3s
@@ -155,6 +157,11 @@ def main():
                 if now - last_alert_time > alert_cooldown:
                     last_alert_time = now
                     event_id = f"evt_{DEVICE_ID}_{int(now * 1000)}"
+                    score = float(telemetry.get("anomaly_score", 0.0))
+
+                    # Bước 3.0: PHÁT CẢNH BÁO ÂM THANH TRỰC TIẾP TRÊN THIẾT BỊ BIÊN (EDGE ALARM / BUZZER)
+                    audio_alarm.trigger(event_id=event_id, score=score)
+
                     snapshot_name = f"fall_{DEVICE_ID}_{int(now)}.jpg"
                     snapshot_url = f"{MINIO_PUBLIC_URL}/{MINIO_BUCKET}/{snapshot_name}"
 
