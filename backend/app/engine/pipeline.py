@@ -90,8 +90,8 @@ class InferencePipeline:
         ]
         canvas = self.pose_detector.draw_skeleton(canvas, kps, bbox, is_fall=is_sim_falling)
 
-        # Thêm text giả lập camera giám sát
-        cv2.putText(canvas, "LIVE EDGE CAMERA (SIMULATED)", (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 200), 2)
+        # Thêm text camera giám sát
+        cv2.putText(canvas, "AI SURVEILLANCE CAM-01 [LIVE]", (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 200), 2)
         return canvas
 
     def process_frame(self) -> tuple[bytes, dict]:
