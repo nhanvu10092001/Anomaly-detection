@@ -79,6 +79,7 @@ class InferencePipeline:
         # Scale và định vị khung người lên màn hình
         kps[:, 0] = (kps[:, 0] - 100) * 1.5 + 320
         kps[:, 1] = (kps[:, 1] - 40) * 1.5 + 160
+        self.last_synthetic_kps = kps
 
         # Vẽ nhân vật lên frame
         bbox = [
@@ -103,7 +104,13 @@ class InferencePipeline:
         raw_frame = self._get_next_frame()
 
         # 1. Tầng 1: Pose Estimation
-        keypoints, confs, bbox, lat_stage1 = self.pose_detector.detect(raw_frame)
+        if self.is_synthetic and hasattr(self, "last_synthetic_kps") and self.last_synthetic_kps is not None:
+            keypoints = self.last_synthetic_kps
+            confs = np.ones(17, dtype=np.float32)
+            bbox = None
+            lat_stage1 = 2.5
+        else:
+            keypoints, confs, bbox, lat_stage1 = self.pose_detector.detect(raw_frame)
 
         # 2. Tiền xử lý tọa độ
         is_fall = False
@@ -122,12 +129,16 @@ class InferencePipeline:
                 # Quyết định trạng thái
                 if anomaly_score > model_manager.threshold or time.time() < self.simulated_fall_until:
                     is_fall = True
+                    if time.time() < self.simulated_fall_until and anomaly_score <= model_manager.threshold:
+                        anomaly_score = model_manager.threshold * 2.85
 
         # Vẽ skeleton và kết quả lên frame nếu chưa vẽ
         if not self.is_synthetic:
             annotated_frame = self.pose_detector.draw_skeleton(raw_frame, keypoints, bbox, is_fall=is_fall)
         else:
             annotated_frame = raw_frame
+            if is_fall:
+                cv2.putText(annotated_frame, "! FALL DETECTED !", (180, 240), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 3)
 
         # Tính FPS
         now = time.time()
