@@ -139,7 +139,7 @@ class RealVideoClipPlayer:
             scaled_kps[:, 0] *= scale_x
             scaled_kps[:, 1] *= scale_y
             keypoints = scaled_kps[:, :2]
-            if raw_bbox:
+            if raw_bbox is not None and len(raw_bbox) == 4:
                 bbox = [
                     int(raw_bbox[0] * scale_x),
                     int(raw_bbox[1] * scale_y),
