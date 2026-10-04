@@ -1,3 +1,4 @@
+import os
 import time
 import numpy as np
 import cv2
@@ -20,10 +21,29 @@ class PoseDetector:
         (11, 13), (13, 15), (12, 14), (14, 16) # Chân
     ]
 
-    def __init__(self, model_path: str = "yolov8n-pose.pt", conf_thresh: float = 0.35, device: str = "cpu"):
+    def __init__(self, model_path: str | None = None, conf_thresh: float = 0.35, device: str = "cpu", imgsz: int = 320):
+        # Ưu tiên sử dụng Model 1 Quantized INT8 ONNX (4.16 MB) tối ưu hóa thiết bị biên
+        if model_path is None:
+            candidates = [
+                "/app/backend/models/checkpoints/yolov8n-pose_int8.onnx",
+                "backend/models/checkpoints/yolov8n-pose_int8.onnx",
+                "yolov8n-pose.pt",
+                "/app/yolov8n-pose.pt"
+            ]
+            for p in candidates:
+                if os.path.exists(p):
+                    model_path = p
+                    break
+            if model_path is None:
+                model_path = "yolov8n-pose.pt"
+
+        self.model_path = model_path
+        self.is_int8 = "int8" in model_path.lower()
         self.model = YOLO(model_path)
         self.conf_thresh = conf_thresh
         self.device = device
+        self.imgsz = imgsz
+        print(f"✓ [PoseDetector]: Đã kích hoạt Model 1: {os.path.basename(model_path)} ({'Quantized INT8 ONNX' if self.is_int8 else 'PyTorch FP32'}) | imgsz={imgsz}")
 
     def detect(self, frame: np.ndarray) -> tuple[np.ndarray | None, np.ndarray | None, list[int] | None, float]:
         """
@@ -31,7 +51,7 @@ class PoseDetector:
         Trả về: (keypoints_17x2, confidences_17, bbox, latency_ms)
         """
         t0 = time.perf_counter()
-        results = self.model(frame, verbose=False, device=self.device, conf=self.conf_thresh)
+        results = self.model(frame, verbose=False, device=self.device, conf=self.conf_thresh, imgsz=self.imgsz)
         latency_ms = (time.perf_counter() - t0) * 1000
 
         if not results or len(results[0].keypoints) == 0:

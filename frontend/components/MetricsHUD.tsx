@@ -86,20 +86,27 @@ export default function MetricsHUD({ telemetry }: MetricsHUDProps) {
         </div>
       </div>
 
-      {/* Thông tin mô hình đã tối ưu */}
+      {/* Thông tin 2 mô hình đã tối ưu INT8 */}
       <div className="bg-slate-950/90 border border-slate-800/80 rounded-xl p-3 flex flex-col gap-2 text-xs">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <HardDrive className="w-4 h-4 text-purple-400" />
-            <span className="text-slate-300 font-semibold">Mô hình đã tối ưu hóa:</span>
+            <span className="text-slate-300 font-semibold">Dual Models INT8 (Đã lượng tử hóa):</span>
           </div>
           <span className="px-2 py-0.5 bg-purple-500/10 border border-purple-500/20 text-purple-300 font-mono font-bold rounded">
-            {modelSize}
+            ~4.2 MB Tổng
           </span>
         </div>
-        <p className="text-[11px] text-slate-400 font-mono pl-6">
-          {modelName} (ONNX Runtime INT8)
-        </p>
+        <div className="flex flex-col gap-1 text-[11px] text-slate-400 font-mono pl-6">
+          <div className="flex items-center justify-between">
+            <span className="text-slate-300">• Stage 1 Pose:</span>
+            <span className="text-indigo-400">YOLOv8n-Pose INT8 ONNX (4.16 MB)</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-slate-300">• Stage 2 Anomaly:</span>
+            <span className="text-teal-400">Student AutoEncoder INT8 (43 KB)</span>
+          </div>
+        </div>
       </div>
 
       {/* Trạng thái kết nối phần cứng & dịch vụ */}

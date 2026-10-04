@@ -46,7 +46,7 @@ export default function Home() {
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Stage 1 YOLOv8n-Pose + Stage 2 Student Autoencoder INT8 (ONNX Runtime, 43 KB) trên thiết bị biên ({deviceId})
+                Stage 1 YOLOv8n-Pose INT8 (4.16 MB) + Stage 2 Student Autoencoder INT8 (43 KB) trên thiết bị biên ({deviceId})
               </p>
             </div>
           </div>
