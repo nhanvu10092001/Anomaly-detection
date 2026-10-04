@@ -10,10 +10,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY backend/requirements.txt requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt \
-    kafka-python-ng>=2.2.3 \
-    psycopg2-binary>=2.9.9 \
-    sqlalchemy>=2.0.0 \
-    minio>=7.2.0
+    "sqlalchemy[asyncio]>=2.0.0" \
+    greenlet>=3.0.0
 
 COPY backend /app/backend
 COPY yolov8n-pose.pt /app/yolov8n-pose.pt
