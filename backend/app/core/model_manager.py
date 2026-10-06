@@ -21,28 +21,28 @@ class ModelManager:
             "type": "pytorch",
             "path": "backend/models/checkpoints/teacher_autoencoder.pt",
             "size_str": "1.39 MB",
-            "threshold": 0.010649
+            "threshold": 0.019001
         },
         "distilled_student": {
             "name": "Distilled Student (1D-CNN)",
             "type": "pytorch",
             "path": "backend/models/checkpoints/distilled_student.pt",
             "size_str": "129 KB",
-            "threshold": 0.011912
+            "threshold": 0.028275
         },
         "pruned_student": {
             "name": "Pruned Student (25% Sparse)",
             "type": "pytorch",
             "path": "backend/models/checkpoints/pruned_student.pt",
             "size_str": "129 KB",
-            "threshold": 0.011243
+            "threshold": 0.023192
         },
         "int8_quantized": {
             "name": "Quantized INT8 (ONNX Runtime)",
             "type": "onnx",
             "path": "backend/models/checkpoints/student_int8.onnx",
             "size_str": "43 KB",
-            "threshold": 0.011243
+            "threshold": 0.023158
         }
     }
 
@@ -51,7 +51,7 @@ class ModelManager:
         self.active_model_key = default_model
         self.active_model = None
         self.onnx_session = None
-        self.threshold = 0.011243
+        self.threshold = 0.023158
 
         self.load_model(default_model)
 

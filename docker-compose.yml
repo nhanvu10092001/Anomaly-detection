@@ -25,6 +25,14 @@ services:
       - MINIO_ENDPOINT=file-storage:9000
       - MINIO_ACCESS_KEY=minioadmin
       - MINIO_SECRET_KEY=minioadmin
+      - MINIO_BUCKET=fall-snapshots
+      - MINIO_PUBLIC_URL=http://localhost:9000
+      - BACKEND_WS_URL=ws://backend:8000/ws/edge-feed/edge-device-01
+      - ENABLE_AUDIO_ALARM=true
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./edge:/app/edge
+      - ./backend:/app/backend
     # Giới hạn phần cứng nghiêm ngặt mô phỏng Edge SBC (Raspberry Pi 5 / Jetson Nano)
     deploy:
       resources:
@@ -37,6 +45,7 @@ services:
     depends_on:
       - message-queue
       - file-storage
+      - backend
 
   # =================================================================
   # 2. CENTRAL BACKEND SERVER (FASTAPI)
@@ -51,7 +60,12 @@ services:
       - aiot-network
     ports:
       - "8000:8000"
+    command: uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
+    volumes:
+      - ./backend:/app/backend
+      - ./edge:/app/edge
     environment:
+      - PYTHONUNBUFFERED=1
       - PROJECT_NAME=Edge AIoT Fall Detection System
       - DATABASE_URL=postgresql://aiot_user:aiot_secret@database:5432/aiot_db
       - KAFKA_BOOTSTRAP_SERVERS=message-queue:9092
@@ -101,7 +115,7 @@ services:
   # 5. OBJECT STORAGE (MINIO - S3 COMPATIBLE CHO VIDEO/SNAPSHOTS)
   # =================================================================
   file-storage:
-    image: minio/minio:latest
+    image: quay.io/minio/minio:latest
     container_name: aiot-minio-storage
     restart: unless-stopped
     networks:

@@ -7,3 +7,4 @@ onnxruntime>=1.18.0
 torch>=2.2.0
 torchvision>=0.17.0
 ultralytics>=8.2.0
+websockets>=12.0

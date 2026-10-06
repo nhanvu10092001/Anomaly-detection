@@ -27,20 +27,22 @@ def run_end_to_end_model2_pipeline(
     print("==========================================================================\n")
 
     os.makedirs(output_dir, exist_ok=True)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
     if torch.cuda.is_available():
+        device = torch.device("cuda")
         gpu_name = torch.cuda.get_device_name(0)
         vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
         print(f"-> GPU Kích Hoạt: {gpu_name} ({vram_gb:.1f} GB VRAM)")
-
-        # Tối ưu hóa Tensor Cores
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
         torch.backends.cudnn.benchmark = True
         amp_dtype = torch.bfloat16 if ("H100" in gpu_name or torch.cuda.is_bf16_supported()) else torch.float16
         print(f"-> Chế độ Mixed Precision: {amp_dtype}")
+    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        device = torch.device("mps")
+        print("-> Kích hoạt Apple Silicon GPU (Metal Performance Shaders - MPS).")
+        amp_dtype = torch.float32
     else:
+        device = torch.device("cpu")
         print("-> Đang chạy trên CPU.")
         amp_dtype = torch.float32
 
@@ -101,6 +103,7 @@ def run_end_to_end_model2_pipeline(
 
     teacher_ckpt_path = os.path.join(output_dir, "st_transformer_teacher.pt")
     torch.save({"state_dict": teacher.state_dict(), "type": "STTransformer"}, teacher_ckpt_path)
+    torch.save({"state_dict": teacher.state_dict(), "type": "STTransformer"}, os.path.join(output_dir, "teacher_autoencoder.pt"))
     teacher.eval()
     for p in teacher.parameters():
         p.requires_grad = False
@@ -146,6 +149,7 @@ def run_end_to_end_model2_pipeline(
     print(f"✓ Chưng cất tri thức hoàn tất trong {distill_time:.1f}s")
     student_distill_ckpt = os.path.join(output_dir, "st_distilled_student.pt")
     torch.save({"state_dict": student.state_dict(), "type": "DistilledStudent"}, student_distill_ckpt)
+    torch.save({"state_dict": student.state_dict(), "type": "DistilledStudent"}, os.path.join(output_dir, "distilled_student.pt"))
 
     # =========================================================================
     # GIAI ĐOẠN 3: PRUNING & FINE-TUNING STUDENT
@@ -179,6 +183,8 @@ def run_end_to_end_model2_pipeline(
     for module, param_name in modules_to_prune:
         prune.remove(module, param_name)
     print("✓ Đã hoàn tất Pruning 25% trọng số dư thừa.")
+    torch.save({"state_dict": student.state_dict(), "type": "PrunedStudent"}, os.path.join(output_dir, "st_pruned_student.pt"))
+    torch.save({"state_dict": student.state_dict(), "type": "PrunedStudent"}, os.path.join(output_dir, "pruned_student.pt"))
 
     # =========================================================================
     # GIAI ĐOẠN 4: ONNX EXPORT & INT8 QUANTIZATION
@@ -217,6 +223,8 @@ def run_end_to_end_model2_pipeline(
         model_output=onnx_int8_path,
         weight_type=QuantType.QInt8
     )
+    import shutil
+    shutil.copy2(onnx_int8_path, os.path.join(output_dir, "student_int8.onnx"))
 
     size_teacher_kb = os.path.getsize(teacher_ckpt_path) / 1024
     size_int8_kb = os.path.getsize(onnx_int8_path) / 1024

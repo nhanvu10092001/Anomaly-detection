@@ -222,3 +222,7 @@ __marimo__/
 *.onnx
 *.data
 runs
+*.csv
+*.mp4
+*.jpg
+aiot.db
