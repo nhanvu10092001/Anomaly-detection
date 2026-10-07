@@ -48,6 +48,10 @@ def main():
         v = f"adl-{i:02d}-cam0.mp4"
         tasks.append((f"{UR_BASE_URL}/{v}", os.path.join(args.dest, v)))
 
+    # Ground truth nhãn từng frame (-1 normal / 0 falling / 1 lying) cho extract_urfall_keypoints.py
+    gt = "urfall-cam0-falls.csv"
+    tasks.append((f"{UR_BASE_URL}/{gt}", os.path.join(args.dest, gt)))
+
     print("==========================================================================")
     print(f"    TẢI ĐA LUỒNG TRỌN BỘ DATASET UR FALL DETECTION (URFD)")
     print(f"    Thư mục lưu: {args.dest}")

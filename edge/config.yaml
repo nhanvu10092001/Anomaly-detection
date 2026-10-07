@@ -1,0 +1,29 @@
+# Cấu hình Edge Agent. Giá trị mặc định dùng hostname trong Docker network.
+# Biến môi trường trùng tên key (viết hoa, vd KAFKA_BOOTSTRAP_SERVERS=localhost:9092) sẽ ghi đè giá trị ở đây.
+# Đổi file: đặt EDGE_CONFIG=/path/to/config.yaml
+# Phần inference (model, ngưỡng, nguồn video) nằm ở backend/config.yaml vì Edge dùng chung engine của backend.
+
+device_id: edge-device-01
+backend_ws_url: ws://backend:8000/ws/edge-feed/{device_id}
+
+kafka_bootstrap_servers: message-queue:9092
+kafka_topic_telemetry: aiot.telemetry
+kafka_topic_alerts: aiot.alerts
+kafka_topic_commands: aiot.commands
+
+minio_endpoint: file-storage:9000
+minio_access_key: minioadmin
+minio_secret_key: minioadmin
+minio_bucket: fall-snapshots
+minio_public_url: http://localhost:9000
+
+frame_interval_sec: 0.1          # 10 FPS (vòng suy luận và relay video)
+alert_cooldown_sec: 3.0          # không spam alert trong khoảng này
+reconnect_delay_sec: 3.0         # chờ trước khi nối lại WebSocket tới Backend
+simulate_fall_trigger_file: /tmp/simulate_fall
+simulate_fall_duration_sec: 3.0
+
+enable_audio_alarm: true
+alarm_cooldown_sec: 3.0
+alarm_duration_sec: 2.5
+buzzer_gpio_pin: null            # số chân GPIO của buzzer (Raspberry Pi), null = không dùng

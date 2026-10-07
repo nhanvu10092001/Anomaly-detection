@@ -25,13 +25,16 @@ class ONNXExportWrapper(torch.nn.Module):
 def find_best_threshold(err_normal: np.ndarray, err_fall: np.ndarray | None = None) -> float:
     """
     Tìm threshold tối ưu.
-    - Nếu có err_fall (validation falls): Quét các phân vị từ 80% đến 99.8% để tìm threshold tối đa hóa F1-score.
-    - Nếu chỉ có err_normal: Lấy phân vị 98.0% của cử động bình thường.
+    - Nếu có err_fall (validation falls): Quét phân vị 95% -> 99.5% của lỗi bình thường để tối đa hóa F0.5
+      (Precision có trọng số gấp đôi Recall vì báo động giả liên tục tệ hơn bỏ sót 1 vài window ngã;
+      hệ thống chạy 10 FPS nên mỗi 1% FP ~ 1 cảnh báo giả mỗi 10 giây).
+    - Nếu chỉ có err_normal: Lấy phân vị 99.0% của cử động bình thường.
     """
     if err_fall is not None and len(err_fall) > 0:
-        percentiles = np.linspace(75.0, 99.5, 150)
-        best_thresh = float(np.percentile(err_normal, 95.0))
-        best_f1 = -1.0
+        beta2 = 0.5 ** 2
+        percentiles = np.linspace(95.0, 99.5, 100)
+        best_thresh = float(np.percentile(err_normal, 99.0))
+        best_score = -1.0
         for p in percentiles:
             cand = float(np.percentile(err_normal, p))
             tp = np.sum(err_fall > cand)
@@ -39,13 +42,13 @@ def find_best_threshold(err_normal: np.ndarray, err_fall: np.ndarray | None = No
             fn = np.sum(err_fall <= cand)
             prec = tp / (tp + fp + 1e-7)
             rec = tp / (tp + fn + 1e-7)
-            f1 = 2 * prec * rec / (prec + rec + 1e-7)
-            if f1 > best_f1:
-                best_f1 = f1
+            score = (1 + beta2) * prec * rec / (beta2 * prec + rec + 1e-7)
+            if score > best_score:
+                best_score = score
                 best_thresh = cand
         return best_thresh
     else:
-        return float(np.percentile(err_normal, 98.0))
+        return float(np.percentile(err_normal, 99.0))
 
 def evaluate_model(model_or_session, x_normal, x_fall, threshold, is_onnx=False, device="cpu"):
     """Đánh giá độ chính xác, MSE, Precision, Recall, F1 trên tập test."""
@@ -392,27 +395,24 @@ def run_pipeline(
     print(f"  -> Tốc độ suy luận (Throughput):     {fps:.0f} FPS")
     print("==========================================================================\n")
 
-    # Cập nhật thresholds mới vào model_manager.py
+    # Cập nhật thresholds mới vào backend/config.yaml
     update_model_manager_thresholds(teacher_thresh, distill_thresh, pruned_thresh, int8_thresh)
 
 def update_model_manager_thresholds(th_t, th_d, th_p, th_i8):
-    """Cập nhật các giá trị ngưỡng thực tế mới vào config model_manager."""
-    mm_path = "backend/app/core/model_manager.py"
-    if not os.path.exists(mm_path):
+    """Cập nhật ngưỡng mới vào backend/config.yaml (mục anomaly_models), giữ nguyên comment."""
+    import re
+    cfg_path = "backend/config.yaml"
+    if not os.path.exists(cfg_path):
         return
-    with open(mm_path, "r", encoding="utf-8") as f:
+    with open(cfg_path, "r", encoding="utf-8") as f:
         content = f.read()
 
-    import re
-    content = re.sub(r'("teacher_big":[\s\S]*?"threshold":\s*)([0-9.]+)', rf'\g<1>{th_t:.6f}', content)
-    content = re.sub(r'("distilled_student":[\s\S]*?"threshold":\s*)([0-9.]+)', rf'\g<1>{th_d:.6f}', content)
-    content = re.sub(r'("pruned_student":[\s\S]*?"threshold":\s*)([0-9.]+)', rf'\g<1>{th_p:.6f}', content)
-    content = re.sub(r'("int8_quantized":[\s\S]*?"threshold":\s*)([0-9.]+)', rf'\g<1>{th_i8:.6f}', content)
-    content = re.sub(r'(self\.threshold\s*=\s*)([0-9.]+)', rf'\g<1>{th_i8:.6f}', content)
+    for key, val in (("teacher_big", th_t), ("distilled_student", th_d), ("pruned_student", th_p), ("int8_quantized", th_i8)):
+        content = re.sub(rf'(\n  {key}:\n(?:    .*\n)*?    threshold:\s*)([0-9.]+)', rf'\g<1>{val:.6f}', content)
 
-    with open(mm_path, "w", encoding="utf-8") as f:
+    with open(cfg_path, "w", encoding="utf-8") as f:
         f.write(content)
-    print("✓ Đã cập nhật tự động ngưỡng Threshold mới vào backend/app/core/model_manager.py")
+    print("✓ Đã cập nhật tự động ngưỡng Threshold mới vào backend/config.yaml")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

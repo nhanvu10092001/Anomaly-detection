@@ -177,6 +177,12 @@ Dừng toàn bộ hệ thống:
 docker compose down
 ```
 
+### Cấu hình (Config) theo service
+- `backend/config.yaml`: Backend + toàn bộ inference (đường dẫn Pose ONNX INT8, registry `anomaly_models` kèm `threshold`, `default_anomaly_model`, debounce, clip UR Fall, `video_source`). Edge cũng đọc file này vì dùng chung engine `backend/app/engine`.
+- `edge/config.yaml`: Edge Agent (device_id, Kafka, MinIO, relay WebSocket, cooldown, audio alarm). Giá trị mặc định là hostname Docker.
+- Biến môi trường trùng tên key (viết hoa, vd `KAFKA_BOOTSTRAP_SERVERS=localhost:9092`) ghi đè YAML; đổi file bằng `BACKEND_CONFIG` / `EDGE_CONFIG`. Loader: `backend/app/core/yaml_config.py`.
+- Chỉ suy luận bằng ONNX INT8 (Pose `yolov8n-pose_int8.onnx` + Anomaly `*_int8.onnx`), không dùng `.pt` lúc runtime. `train_model2_pipeline.py` tự ghi threshold mới vào `backend/config.yaml`; `backend/models/convert_all_to_onnx.py` export + quantize Teacher/Distilled/Pruned.
+
 ### Cách 2: Khởi chạy thủ công trực tiếp trên máy (Local Development)
 1. **Khởi chạy Backend:**
    ```bash
@@ -192,3 +198,14 @@ docker compose down
    ```bash
    PYTHONPATH=. backend/.venv/bin/python backend/models/benchmark.py
    ```
+
+4. **Huấn luyện lại Stage 2 trên video thật (UR Fall):**
+   ```bash
+   PYTHONPATH=. backend/.venv/bin/python backend/data/download_ur_fall.py          # video + urfall-cam0-falls.csv (nhãn)
+   PYTHONPATH=. backend/.venv/bin/python backend/data/extract_urfall_keypoints.py  # -> backend/data/dataset.npz
+   PYTHONPATH=. backend/.venv/bin/python backend/models/train_model2_pipeline.py   # Teacher -> KD -> Prune -> INT8, tự ghi threshold vào backend/config.yaml
+   ```
+   Lưu ý (pitfalls):
+   - `preprocess_pipeline.py` chỉ sinh dữ liệu **synthetic** (sin/cos, không nhiễu thật) và ghi đè cùng `dataset.npz`; model train từ đó sẽ báo ngã giả liên tục trên keypoint thật. Chỉ dùng cho smoke test.
+   - Nhãn window (`classify_window`): normal = 100% frame `-1`; fall = ≥10 frame ngã/nằm và có chuyển tiếp; còn lại bị loại. Train/val/test chia **theo video** (window chồng lấn không được rò rỉ giữa các tập).
+   - Threshold chọn theo F0.5 trên val (sàn phân vị 95%); pipeline realtime debounce 3/5 frame liên tiếp vượt ngưỡng mới báo `FALL_DETECTED`.

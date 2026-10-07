@@ -1,57 +1,25 @@
 import os
 import time
 import numpy as np
-import torch
 import onnxruntime as ort
-from backend.models.architectures.teacher_autoencoder import TeacherAutoEncoder
-from backend.models.architectures.student_autoencoder import StudentAutoEncoder
+
+from backend.app.core.config import settings
+from backend.app.core.yaml_config import resolve_asset_path
 
 class ModelManager:
     """
-    Quản lý các checkpoint mô hình và hỗ trợ chuyển đổi động thời gian thực (Dynamic Hot-Swap):
-    - Teacher (Deep Bi-GRU)
-    - Distilled Student (1D-CNN)
-    - Pruned Student (25% Sparse)
-    - INT8 Quantized (ONNX Runtime)
+    Quản lý các checkpoint mô hình và hỗ trợ chuyển đổi động thời gian thực (Dynamic Hot-Swap).
+    CHỈ CHẤP NHẬN VÀ SUY LUẬN BẰNG CÁC MÔ HÌNH ONNX INT8 (ONNX Runtime CPU Execution Provider).
+    Tuyệt đối không deploy mô hình PyTorch .pt hoặc FP32.
     """
 
-    AVAILABLE_MODELS = {
-        "teacher_big": {
-            "name": "Teacher Model (Deep Bi-GRU)",
-            "type": "pytorch",
-            "path": "backend/models/checkpoints/teacher_autoencoder.pt",
-            "size_str": "1.39 MB",
-            "threshold": 0.019001
-        },
-        "distilled_student": {
-            "name": "Distilled Student (1D-CNN)",
-            "type": "pytorch",
-            "path": "backend/models/checkpoints/distilled_student.pt",
-            "size_str": "129 KB",
-            "threshold": 0.028275
-        },
-        "pruned_student": {
-            "name": "Pruned Student (25% Sparse)",
-            "type": "pytorch",
-            "path": "backend/models/checkpoints/pruned_student.pt",
-            "size_str": "129 KB",
-            "threshold": 0.023192
-        },
-        "int8_quantized": {
-            "name": "Quantized INT8 (ONNX Runtime)",
-            "type": "onnx",
-            "path": "backend/models/checkpoints/student_int8.onnx",
-            "size_str": "43 KB",
-            "threshold": 0.023158
-        }
-    }
+    AVAILABLE_MODELS = settings.ANOMALY_MODELS
 
-    def __init__(self, default_model: str = "int8_quantized", device: str = "cpu"):
+    def __init__(self, default_model: str = settings.DEFAULT_ANOMALY_MODEL, device: str = "cpu"):
         self.device = device
         self.active_model_key = default_model
-        self.active_model = None
         self.onnx_session = None
-        self.threshold = 0.023158
+        self.threshold = settings.ANOMALY_THRESHOLD
 
         self.load_model(default_model)
 
@@ -60,45 +28,35 @@ class ModelManager:
             raise ValueError(f"Mô hình {model_key} không tồn tại trong danh sách: {list(self.AVAILABLE_MODELS.keys())}")
 
         info = self.AVAILABLE_MODELS[model_key]
-        path = info["path"]
+        raw_path = info["path"]
+        resolved_path = resolve_asset_path(raw_path)
+
+        # Ràng buộc nghiêm ngặt: Chỉ chấp nhận mô hình ONNX INT8
+        if not resolved_path.endswith(".onnx") or "int8" not in resolved_path.lower():
+            raise ValueError(f"Vi phạm ràng buộc triển khai: Chỉ chấp nhận mô hình ONNX INT8! Đường dẫn: {resolved_path}")
+
+        if not os.path.exists(resolved_path):
+            raise FileNotFoundError(f"Không tìm thấy file mô hình ONNX INT8 tại: {resolved_path}")
+
         self.threshold = info["threshold"]
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        opts.intra_op_num_threads = 2
 
-        if info["type"] == "pytorch":
-            if "teacher" in model_key:
-                model = TeacherAutoEncoder().to(self.device)
-            else:
-                model = StudentAutoEncoder().to(self.device)
-
-            ckpt = torch.load(path, map_location=self.device, weights_only=False)
-            model.load_state_dict(ckpt["state_dict"])
-            model.eval()
-            self.active_model = model
-            self.onnx_session = None
-        elif info["type"] == "onnx":
-            self.active_model = None
-            self.onnx_session = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
-
+        self.onnx_session = ort.InferenceSession(resolved_path, sess_options=opts, providers=["CPUExecutionProvider"])
         self.active_model_key = model_key
-        print(f"-> Đã chuyển đổi thành công sang mô hình: {info['name']} (Ngưỡng: {self.threshold})")
+        print(f"✓ [ModelManager]: Đã kích hoạt mô hình ONNX INT8: {info['name']} ({resolved_path}) | Ngưỡng: {self.threshold:.6f}")
 
     def infer_reconstruction(self, window_30x34: np.ndarray) -> tuple[float, float]:
         """
-        Thực hiện tái tạo chuỗi khung xương và tính Reconstruction MSE Loss:
+        Thực hiện tái tạo chuỗi khung xương và tính Reconstruction MSE Loss bằng ONNX Runtime INT8:
         - window_30x34: numpy array shape (30, 34)
         - Trả về: (reconstruction_mse, latency_ms)
         """
         t0 = time.perf_counter()
-        info = self.AVAILABLE_MODELS[self.active_model_key]
-
-        if info["type"] == "pytorch":
-            tensor_in = torch.tensor(window_30x34, dtype=torch.float32).unsqueeze(0).to(self.device)
-            with torch.no_grad():
-                recon, _ = self.active_model(tensor_in)
-                recon_np = recon.squeeze(0).cpu().numpy()
-        else: # onnx
-            input_name = self.onnx_session.get_inputs()[0].name
-            tensor_in = window_30x34[np.newaxis, ...].astype(np.float32)
-            recon_np = self.onnx_session.run(None, {input_name: tensor_in})[0].squeeze(0)
+        input_name = self.onnx_session.get_inputs()[0].name
+        tensor_in = window_30x34[np.newaxis, ...].astype(np.float32)
+        recon_np = self.onnx_session.run(None, {input_name: tensor_in})[0].squeeze(0)
 
         latency_ms = (time.perf_counter() - t0) * 1000
         # Tính MSE giữa chuỗi gốc và chuỗi tái tạo

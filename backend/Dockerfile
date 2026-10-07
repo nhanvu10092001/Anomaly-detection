@@ -14,7 +14,6 @@ RUN pip install --no-cache-dir -r requirements.txt \
     greenlet>=3.0.0
 
 COPY backend /app/backend
-COPY yolov8n-pose.pt /app/yolov8n-pose.pt
 
 ENV PYTHONPATH=/app
 EXPOSE 8000

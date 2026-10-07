@@ -9,19 +9,21 @@ from minio import Minio
 from websockets.sync.client import connect as ws_connect
 from backend.app.engine.pipeline import pipeline
 from edge.audio_alarm import EdgeAudioAlarm
+from edge.config import settings
 
-DEVICE_ID = os.getenv("DEVICE_ID", "edge-device-01")
-KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "message-queue:9092")
-KAFKA_TOPIC_TELEMETRY = os.getenv("KAFKA_TOPIC_TELEMETRY", "aiot.telemetry")
-KAFKA_TOPIC_ALERTS = os.getenv("KAFKA_TOPIC_ALERTS", "aiot.alerts")
+DEVICE_ID = settings.DEVICE_ID
+KAFKA_BOOTSTRAP_SERVERS = settings.KAFKA_BOOTSTRAP_SERVERS
+KAFKA_TOPIC_TELEMETRY = settings.KAFKA_TOPIC_TELEMETRY
+KAFKA_TOPIC_ALERTS = settings.KAFKA_TOPIC_ALERTS
+KAFKA_TOPIC_COMMANDS = settings.KAFKA_TOPIC_COMMANDS
 
-MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT", "file-storage:9000")
-MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY", "minioadmin")
-MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY", "minioadmin")
-MINIO_BUCKET = os.getenv("MINIO_BUCKET", "fall-snapshots")
-MINIO_PUBLIC_URL = os.getenv("MINIO_PUBLIC_URL", "http://localhost:9000")
+MINIO_ENDPOINT = settings.MINIO_ENDPOINT
+MINIO_ACCESS_KEY = settings.MINIO_ACCESS_KEY
+MINIO_SECRET_KEY = settings.MINIO_SECRET_KEY
+MINIO_BUCKET = settings.MINIO_BUCKET
+MINIO_PUBLIC_URL = settings.MINIO_PUBLIC_URL
 
-BACKEND_WS_URL = os.getenv("BACKEND_WS_URL", f"ws://backend:8000/ws/edge-feed/{DEVICE_ID}")
+BACKEND_WS_URL = settings.BACKEND_WS_URL
 
 def setup_minio() -> Minio | None:
     for attempt in range(1, 10):
@@ -70,8 +72,6 @@ def setup_kafka_producer() -> KafkaProducer | None:
             print(f"-> [Edge Kafka] Đang đợi Kafka sẵn sàng (lần thử {attempt}/10): {e}")
             time.sleep(2)
     return None
-
-KAFKA_TOPIC_COMMANDS = os.getenv("KAFKA_TOPIC_COMMANDS", "aiot.commands")
 
 def start_command_listener(pipeline):
     """Luồng lắng nghe lệnh điều khiển từ Backend qua Kafka (không ảnh hưởng tới WebSocket video)."""
@@ -139,10 +139,10 @@ class EdgeVideoRelayClient:
                             except Exception:
                                 self.connected = False
                                 break
-                        time.sleep(0.1) # 10 FPS
+                        time.sleep(settings.FRAME_INTERVAL_SEC)
             except Exception:
                 self.connected = False
-                time.sleep(3) # Thử kết nối lại sau 3s
+                time.sleep(settings.RECONNECT_DELAY_SEC)
 
     def close(self):
         self.running = False
@@ -158,22 +158,22 @@ def main():
     producer = setup_kafka_producer()
     minio_client = setup_minio()
     video_relay = EdgeVideoRelayClient(BACKEND_WS_URL)
-    audio_alarm = EdgeAudioAlarm(cooldown=3.0)
+    audio_alarm = EdgeAudioAlarm()
     start_command_listener(pipeline)
 
     last_alert_time = 0.0
-    alert_cooldown = 3.0 # Không spam alert trong vòng 3s
+    alert_cooldown = settings.ALERT_COOLDOWN_SEC
 
     print("-> Bắt đầu vòng lặp suy luận AIoT tại thiết bị biên...")
     try:
         while True:
             # Kiểm tra file kích hoạt giả lập kiểm thử
-            if os.path.exists("/tmp/simulate_fall"):
+            if os.path.exists(settings.SIMULATE_FALL_TRIGGER_FILE):
                 try:
-                    os.remove("/tmp/simulate_fall")
+                    os.remove(settings.SIMULATE_FALL_TRIGGER_FILE)
                 except Exception:
                     pass
-                pipeline.trigger_fall_simulation(3.0)
+                pipeline.trigger_fall_simulation(settings.SIMULATE_FALL_DURATION_SEC)
                 print("⚡ [Edge] Kích hoạt giả lập ngã qua file trigger!")
 
             # Suy luận Stage 1 (YOLO-Pose) + Stage 2 (Student Anomaly INT8)
@@ -239,7 +239,7 @@ def main():
                         except Exception as e:
                             print(f"[Kafka Send Alert Error]: {e}")
 
-            time.sleep(0.1) # 10 FPS
+            time.sleep(settings.FRAME_INTERVAL_SEC)
     except KeyboardInterrupt:
         print("-> Đang dừng Edge Agent...")
     finally:

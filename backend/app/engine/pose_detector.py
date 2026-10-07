@@ -5,6 +5,9 @@ import cv2
 import torch
 from ultralytics import YOLO
 
+from backend.app.core.config import settings
+from backend.app.core.yaml_config import resolve_asset_path
+
 class PoseDetector:
     """
     Stage 1 Pose Detector:
@@ -21,29 +24,14 @@ class PoseDetector:
         (11, 13), (13, 15), (12, 14), (14, 16) # Chân
     ]
 
-    def __init__(self, model_path: str | None = None, conf_thresh: float = 0.35, device: str = "cpu", imgsz: int = 320):
-        # Ưu tiên sử dụng Model 1 Quantized INT8 ONNX (4.16 MB) tối ưu hóa thiết bị biên
-        if model_path is None:
-            candidates = [
-                "/app/backend/models/checkpoints/yolov8n-pose_int8.onnx",
-                "backend/models/checkpoints/yolov8n-pose_int8.onnx",
-                "yolov8n-pose.pt",
-                "/app/yolov8n-pose.pt"
-            ]
-            for p in candidates:
-                if os.path.exists(p):
-                    model_path = p
-                    break
-            if model_path is None:
-                model_path = "yolov8n-pose.pt"
-
-        self.model_path = model_path
-        self.is_int8 = "int8" in model_path.lower()
-        self.model = YOLO(model_path)
-        self.conf_thresh = conf_thresh
-        self.device = device
-        self.imgsz = imgsz
-        print(f"✓ [PoseDetector]: Đã kích hoạt Model 1: {os.path.basename(model_path)} ({'Quantized INT8 ONNX' if self.is_int8 else 'PyTorch FP32'}) | imgsz={imgsz}")
+    def __init__(self, model_path: str | None = None, conf_thresh: float | None = None, device: str | None = None, imgsz: int | None = None):
+        self.model_path = resolve_asset_path(model_path or settings.POSE_MODEL_PATH)
+        self.is_int8 = "int8" in self.model_path.lower()
+        self.conf_thresh = settings.POSE_CONF_THRESH if conf_thresh is None else conf_thresh
+        self.device = device or settings.POSE_DEVICE
+        self.imgsz = imgsz or settings.POSE_IMGSZ
+        self.model = YOLO(self.model_path, task="pose")
+        print(f"✓ [PoseDetector]: Đã kích hoạt Model 1: {os.path.basename(self.model_path)} ({'Quantized INT8 ONNX' if self.is_int8 else 'FP32'}) | device={self.device} | imgsz={self.imgsz}")
 
     def detect(self, frame: np.ndarray) -> tuple[np.ndarray | None, np.ndarray | None, list[int] | None, float]:
         """

@@ -56,6 +56,25 @@ def load_urfall_labels(csv_path: str) -> dict[str, dict[int, int]]:
             labels[vid][frame_idx] = lbl
     return labels
 
+def classify_window(win_labels: list[int], min_fall_frames: int = 10) -> str:
+    """
+    Phân loại 1 window theo nhãn từng frame (-1 normal, 0 falling, 1 lying):
+    - "normal":     100% frame là -1.
+    - "fall":       có >= min_fall_frames frame thuộc giai đoạn ngã/nằm VÀ có chuyển tiếp
+                    (chứa frame 0, hoặc chứa cả frame -1 lẫn 1) => window thực sự chứa cú ngã.
+    - "lying_only": toàn bộ là giai đoạn nằm (1) - người đã ngã xong, không phải sự kiện ngã -> loại.
+    - "ambiguous":  chỉ vài frame (< min_fall_frames) chạm vào giai đoạn ngã -> loại để không
+                    làm nhiễm bẩn cả tập Normal lẫn tập Fall.
+    """
+    n_abnormal = sum(1 for l in win_labels if l != -1)
+    if n_abnormal == 0:
+        return "normal"
+    if n_abnormal < min_fall_frames:
+        return "ambiguous"
+    if 0 in win_labels or (-1 in win_labels and 1 in win_labels):
+        return "fall"
+    return "lying_only"
+
 def extract_video_features(
     video_path: str,
     detector: PoseDetector,
@@ -105,6 +124,7 @@ def main():
     parser.add_argument("--window_size", type=int, default=30, help="Độ dài cửa sổ trượt (T=30)")
     parser.add_argument("--step_normal", type=int, default=2, help="Bước nhảy sliding window cho Normal")
     parser.add_argument("--step_fall", type=int, default=1, help="Bước nhảy sliding window cho Fall")
+    parser.add_argument("--min_fall_frames", type=int, default=10, help="Số frame ngã/nằm tối thiểu để window được tính là Fall")
     parser.add_argument("--augment", action="store_true", default=True, help="Bật Horizontal Flip data augmentation")
     args = parser.parse_args()
 
@@ -118,6 +138,12 @@ def main():
     fall_csv_path = os.path.join(args.data_dir, "urfall-cam0-falls.csv")
     fall_labels_dict = load_urfall_labels(fall_csv_path)
     print(f"-> Nạp ground truth từ {fall_csv_path}: {len(fall_labels_dict)} kịch bản có nhãn.")
+    if not fall_labels_dict:
+        # Thiếu nhãn => mọi frame mặc định "normal" => window té ngã bị nhét vào tập Normal.
+        raise SystemExit(
+            f"Không tìm thấy ground truth '{fall_csv_path}'. "
+            "Chạy `python backend/data/download_ur_fall.py` để tải đủ dữ liệu trước."
+        )
 
     device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
     print(f"-> Khởi tạo Model 1 (YOLOv8-pose) trên Device: {device}...")
@@ -129,115 +155,130 @@ def main():
 
     print(f"-> Tìm thấy: {len(adl_videos)} video hoạt động thường (ADL) và {len(fall_videos)} video té ngã (Fall)")
 
-    normal_windows = []
-    fall_windows = []
+    # Mỗi video là 1 "group": các window chồng lấn của cùng video KHÔNG được tách sang
+    # train/val/test khác nhau (rò rỉ dữ liệu => val_errors thấp giả tạo => threshold quá thấp).
+    groups: dict[str, dict[str, list]] = {}
 
-    # 1. Trích xuất video hoạt động bình thường (ADL)
+    def add_windows(group: str, kind: str, win_vecs: np.ndarray):
+        g = groups.setdefault(group, {"normal": [], "fall": [], "is_fall_video": False})
+        g[kind].append(win_vecs)
+        if args.augment:
+            g[kind].append(flip_skeleton_window(win_vecs))
+
+    # 1. Trích xuất video hoạt động bình thường (ADL): toàn bộ window đều là Normal
     print("\n-> [1/2] Đang xử lý các video hoạt động bình thường (Normal ADLs)...")
     t0 = time.time()
     for idx, vpath in enumerate(adl_videos, 1):
         vecs, _ = extract_video_features(vpath, detector, preprocessor)
         if len(vecs) >= args.window_size:
-            w_list = preprocessor.create_sliding_windows(vecs, step=args.step_normal)
-            normal_windows.extend(w_list)
-            if args.augment:
-                aug_list = [flip_skeleton_window(w) for w in w_list]
-                normal_windows.extend(aug_list)
+            for w in preprocessor.create_sliding_windows(vecs, step=args.step_normal):
+                add_windows(os.path.basename(vpath), "normal", w)
 
         if idx % 10 == 0 or idx == len(adl_videos):
-            print(f"   [{idx:02d}/{len(adl_videos)}] {os.path.basename(vpath)}: Đã tích lũy {len(normal_windows)} normal windows")
+            n_acc = sum(len(g["normal"]) for g in groups.values())
+            print(f"   [{idx:02d}/{len(adl_videos)}] {os.path.basename(vpath)}: Đã tích lũy {n_acc} normal windows")
 
     print(f"✓ Hoàn tất ADLs trong {time.time() - t0:.1f}s.")
 
     # 2. Trích xuất video té ngã theo Ground Truth Labels
     print("\n-> [2/2] Đang phân tách video té ngã (Tách Normal trước ngã và Cú ngã thực sự)...")
     t1 = time.time()
+    skipped = {"lying_only": 0, "ambiguous": 0}
     for idx, vpath in enumerate(fall_videos, 1):
         fname = os.path.basename(vpath)
         # Lấy base id ví dụ: fall-01 từ fall-01-cam0.mp4
         base_id = fname.split("-cam")[0] if "-cam" in fname else fname.split(".")[0]
-        lbls = fall_labels_dict.get(base_id, {})
+        lbls = fall_labels_dict.get(base_id)
+        if lbls is None:
+            print(f"   ! Bỏ qua {fname}: không có nhãn ground truth cho '{base_id}'")
+            continue
 
         vecs, frame_indices = extract_video_features(vpath, detector, preprocessor)
         if len(vecs) < args.window_size:
             continue
 
-        n_frames = len(vecs)
-        # Trượt cửa sổ và phân loại theo Ground Truth
-        for start_i in range(0, n_frames - args.window_size + 1, args.step_fall):
+        groups.setdefault(fname, {"normal": [], "fall": [], "is_fall_video": True})["is_fall_video"] = True
+        for start_i in range(0, len(vecs) - args.window_size + 1, args.step_fall):
             win_vecs = vecs[start_i : start_i + args.window_size]
             win_frames = frame_indices[start_i : start_i + args.window_size]
-            
-            # Kiểm tra nhãn của các frame trong window
-            win_labels = [lbls.get(f, -1) for f in win_frames]
-            
-            has_falling = (0 in win_labels)
-            has_transition = (-1 in win_labels and 1 in win_labels)
+            kind = classify_window([lbls.get(f, -1) for f in win_frames], args.min_fall_frames)
 
-            if has_falling or has_transition:
-                # Cửa sổ chứa sự cố té ngã (Fall anomaly)
-                fall_windows.append(win_vecs)
-                if args.augment:
-                    fall_windows.append(flip_skeleton_window(win_vecs))
-            elif all(l == -1 for l in win_labels) and (start_i % args.step_normal == 0):
-                # Cửa sổ đi bộ / đứng hoàn toàn bình thường trước cú ngã -> nạp vào Normal
-                normal_windows.append(win_vecs)
-                if args.augment:
-                    normal_windows.append(flip_skeleton_window(win_vecs))
+            if kind == "normal":
+                if start_i % args.step_normal == 0:
+                    add_windows(fname, "normal", win_vecs)
+            elif kind == "fall":
+                add_windows(fname, "fall", win_vecs)
+            else:
+                skipped[kind] += 1
 
         if idx % 15 == 0 or idx == len(fall_videos):
-            print(f"   [{idx:02d}/{len(fall_videos)}] {fname}: Normal windows={len(normal_windows)}, Fall windows={len(fall_windows)}")
+            n_n = sum(len(g["normal"]) for g in groups.values())
+            n_f = sum(len(g["fall"]) for g in groups.values())
+            print(f"   [{idx:02d}/{len(fall_videos)}] {fname}: Normal windows={n_n}, Fall windows={n_f}")
 
     print(f"✓ Hoàn tất xử lý video té ngã trong {time.time() - t1:.1f}s.")
+    print(f"  (Loại bỏ window mơ hồ/không dùng: {skipped})")
 
-    normal_windows = np.array(normal_windows, dtype=np.float32)
-    fall_windows = np.array(fall_windows, dtype=np.float32)
+    # 3. Phân chia tập dữ liệu THEO VIDEO (70% / 15% / 15%)
+    names = sorted(groups)
+    rng = np.random.RandomState(42)
+    rng.shuffle(names)
+    n_val_v = max(1, int(len(names) * 0.15))
+    n_test_v = max(1, int(len(names) * 0.15))
+    split_of = {}
+    for i, name in enumerate(names):
+        split_of[name] = "val" if i < n_val_v else ("test" if i < n_val_v + n_test_v else "train")
+
+    buckets = {"train": [], "val": [], "test": []}
+    val_fall, test_fall = [], []
+    for name, g in groups.items():
+        sp = split_of[name]
+        buckets[sp].extend(g["normal"])
+        # Fall windows của video thuộc tập train vẫn chỉ dùng để TEST (không bao giờ đưa vào train)
+        (val_fall if sp == "val" else test_fall).extend(g["fall"])
+
+    if len(val_fall) == 0 and len(test_fall) > 1:
+        # Không có video ngã nào rơi vào val: lấy 25% fall windows (theo khối liên tiếp, không xáo trộn)
+        cut = max(1, len(test_fall) // 4)
+        val_fall, test_fall = test_fall[:cut], test_fall[cut:]
+
+    def to_arr(lst):
+        return np.array(lst, dtype=np.float32) if lst else np.empty((0, args.window_size, 34), dtype=np.float32)
+
+    x_train_normal = to_arr(buckets["train"])
+    x_val_normal = to_arr(buckets["val"])
+    x_test_normal = to_arr(buckets["test"])
+    x_val_fall = to_arr(val_fall)
+    x_test_fall = to_arr(test_fall)
+
+    # Shuffle trong tập train (an toàn vì đã tách theo video)
+    x_train_normal = x_train_normal[rng.permutation(len(x_train_normal))]
 
     print("\n--------------------------------------------------------------------------")
-    print(f"Tổng hợp dữ liệu chuẩn hóa:")
-    print(f"  - Tổng số Normal Windows thu được: {len(normal_windows)}")
-    print(f"  - Tổng số Fall Windows thực sự:    {len(fall_windows)}")
+    print(f"Tổng hợp dữ liệu chuẩn hóa ({len(names)} video):")
+    print(f"  - Normal: train={len(x_train_normal)} | val={len(x_val_normal)} | test={len(x_test_normal)}")
+    print(f"  - Fall:   val={len(x_val_fall)} | test={len(x_test_fall)}")
     print("--------------------------------------------------------------------------")
 
-    # 3. Phân chia tập dữ liệu (Dataset Splitting)
-    np.random.seed(42)
-    indices = np.random.permutation(len(normal_windows))
-    normal_windows = normal_windows[indices]
-
-    n_train = int(len(normal_windows) * 0.70)
-    n_val = int(len(normal_windows) * 0.15)
-
-    x_train_normal = normal_windows[:n_train]
-    x_val_normal = normal_windows[n_train : n_train + n_val]
-    x_test_normal = normal_windows[n_train + n_val :]
-    x_test_fall = fall_windows
-
     os.makedirs(os.path.dirname(args.output_path), exist_ok=True)
-    np.savez_compressed(
-        args.output_path,
-        x_train_normal=x_train_normal,
-        x_val_normal=x_val_normal,
-        x_test_normal=x_test_normal,
-        x_test_fall=x_test_fall
-    )
+    arrays = {
+        "x_train_normal": x_train_normal,
+        "x_val_normal": x_val_normal,
+        "x_test_normal": x_test_normal,
+        "x_val_fall": x_val_fall,
+        "x_test_fall": x_test_fall,
+    }
+    np.savez_compressed(args.output_path, **arrays)
 
     backup_path = os.path.join(os.path.dirname(args.output_path), "dataset_urfall.npz")
-    np.savez_compressed(
-        backup_path,
-        x_train_normal=x_train_normal,
-        x_val_normal=x_val_normal,
-        x_test_normal=x_test_normal,
-        x_test_fall=x_test_fall
-    )
+    np.savez_compressed(backup_path, **arrays)
 
-    print(f"✓ ĐÃ LƯU BỘ DỮ LIỆU CHUẨN XÁC VÀO:")
+    print("✓ ĐÃ LƯU BỘ DỮ LIỆU CHUẨN XÁC VÀO:")
     print(f"  -> {args.output_path}")
     print(f"  -> {backup_path}")
     print("--------------------------------------------------------------------------")
-    print(f"  - x_train_normal: {x_train_normal.shape}  (Cử động thường dùng train)")
-    print(f"  - x_val_normal:   {x_val_normal.shape}    (Dùng xác định threshold 99%)")
-    print(f"  - x_test_normal:  {x_test_normal.shape}   (Test độ chính xác cử động thường)")
-    print(f"  - x_test_fall:    {x_test_fall.shape}     (Test phát hiện té ngã)")
+    for k, v in arrays.items():
+        print(f"  - {k}: {v.shape}")
     print("==========================================================================")
 
 if __name__ == "__main__":

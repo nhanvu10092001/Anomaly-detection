@@ -9,6 +9,8 @@ import threading
 import subprocess
 from typing import Optional
 
+from edge.config import settings
+
 class EdgeAudioAlarm:
     """
     Module phát cảnh báo âm thanh (buzzer / audio siren) trực tiếp tại thiết bị biên (Edge Device).
@@ -24,15 +26,15 @@ class EdgeAudioAlarm:
     def __init__(
         self,
         sound_file: Optional[str] = None,
-        duration: float = 2.5,
-        cooldown: float = 3.0,
-        enable_sound: bool = True,
-        gpio_pin: Optional[int] = None
+        duration: float = settings.ALARM_DURATION_SEC,
+        cooldown: float = settings.ALARM_COOLDOWN_SEC,
+        enable_sound: bool = settings.ENABLE_AUDIO_ALARM,
+        gpio_pin: Optional[int] = settings.BUZZER_GPIO_PIN
     ):
         self.duration = duration
         self.cooldown = cooldown
-        self.enable_sound = enable_sound and os.getenv("ENABLE_AUDIO_ALARM", "true").lower() in ("true", "1", "yes")
-        self.gpio_pin = gpio_pin or (int(os.getenv("BUZZER_GPIO_PIN")) if os.getenv("BUZZER_GPIO_PIN") else None)
+        self.enable_sound = enable_sound
+        self.gpio_pin = gpio_pin
         
         self.last_triggered_time = 0.0
         self.is_playing = False

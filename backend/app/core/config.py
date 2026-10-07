@@ -1,30 +1,53 @@
 import os
 from pydantic import BaseModel
 
+from backend.app.core.yaml_config import load_yaml_settings
+
+DEFAULT_CONFIG_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../config.yaml"))
+
+
 class Settings(BaseModel):
-    PROJECT_NAME: str = os.getenv("PROJECT_NAME", "Edge AIoT Fall Detection System")
-    API_V1_STR: str = "/api/v1"
-    WS_VIDEO_PATH: str = "/ws/video"
-    WS_TELEMETRY_PATH: str = "/ws/telemetry"
-    SLIDING_WINDOW_SIZE: int = 30
-    NUM_KEYPOINTS: int = 17
-    ANOMALY_THRESHOLD: float = float(os.getenv("ANOMALY_THRESHOLD", "0.023158"))
-    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000", "*"]
+    PROJECT_NAME: str
+    API_V1_STR: str
+    WS_VIDEO_PATH: str
+    WS_TELEMETRY_PATH: str
+    CORS_ORIGINS: list[str]
 
-    # Database
-    DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./aiot.db")
+    DATABASE_URL: str
 
-    # Kafka Broker
-    KAFKA_BOOTSTRAP_SERVERS: str = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
-    KAFKA_TOPIC_ALERTS: str = os.getenv("KAFKA_TOPIC_ALERTS", "aiot.alerts")
-    KAFKA_TOPIC_TELEMETRY: str = os.getenv("KAFKA_TOPIC_TELEMETRY", "aiot.telemetry")
-    KAFKA_GROUP_ID: str = os.getenv("KAFKA_GROUP_ID", "aiot-backend-worker")
+    KAFKA_BOOTSTRAP_SERVERS: str
+    KAFKA_TOPIC_ALERTS: str
+    KAFKA_TOPIC_TELEMETRY: str
+    KAFKA_TOPIC_COMMANDS: str
+    KAFKA_GROUP_ID: str
 
-    # MinIO Object Storage
-    MINIO_ENDPOINT: str = os.getenv("MINIO_ENDPOINT", "localhost:9000")
-    MINIO_ACCESS_KEY: str = os.getenv("MINIO_ACCESS_KEY", "minioadmin")
-    MINIO_SECRET_KEY: str = os.getenv("MINIO_SECRET_KEY", "minioadmin")
-    MINIO_BUCKET: str = os.getenv("MINIO_BUCKET", "fall-snapshots")
-    MINIO_PUBLIC_URL: str = os.getenv("MINIO_PUBLIC_URL", "http://localhost:9000")
+    MINIO_ENDPOINT: str
+    MINIO_ACCESS_KEY: str
+    MINIO_SECRET_KEY: str
+    MINIO_BUCKET: str
+    MINIO_PUBLIC_URL: str
 
-settings = Settings()
+    SLIDING_WINDOW_SIZE: int
+    NUM_KEYPOINTS: int
+    FRAME_INTERVAL_SEC: float
+    VIDEO_SOURCE: str | None = None
+    DEBOUNCE_WINDOW: int
+    DEBOUNCE_MIN: int
+
+    POSE_MODEL_PATH: str
+    POSE_CONF_THRESH: float
+    POSE_IMGSZ: int
+    POSE_DEVICE: str
+
+    DEFAULT_ANOMALY_MODEL: str
+    ANOMALY_MODELS: dict[str, dict]
+
+    ADL_CLIPS: list[str]
+    FALL_CLIPS: list[str]
+
+    @property
+    def ANOMALY_THRESHOLD(self) -> float:
+        return float(self.ANOMALY_MODELS[self.DEFAULT_ANOMALY_MODEL]["threshold"])
+
+
+settings = load_yaml_settings(Settings, DEFAULT_CONFIG_PATH, "BACKEND_CONFIG")

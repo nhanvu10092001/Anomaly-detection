@@ -20,15 +20,7 @@ services:
     networks:
       - aiot-network
     environment:
-      - DEVICE_ID=edge-device-01
-      - KAFKA_BOOTSTRAP_SERVERS=message-queue:9092
-      - MINIO_ENDPOINT=file-storage:9000
-      - MINIO_ACCESS_KEY=minioadmin
-      - MINIO_SECRET_KEY=minioadmin
-      - MINIO_BUCKET=fall-snapshots
-      - MINIO_PUBLIC_URL=http://localhost:9000
-      - BACKEND_WS_URL=ws://backend:8000/ws/edge-feed/edge-device-01
-      - ENABLE_AUDIO_ALARM=true
+      # Cấu hình chính: edge/config.yaml (+ backend/config.yaml cho inference)
       - PYTHONUNBUFFERED=1
     volumes:
       - ./edge:/app/edge
@@ -66,7 +58,7 @@ services:
       - ./edge:/app/edge
     environment:
       - PYTHONUNBUFFERED=1
-      - PROJECT_NAME=Edge AIoT Fall Detection System
+      # Cấu hình chính: backend/config.yaml; dưới đây chỉ ghi đè theo môi trường Docker
       - DATABASE_URL=postgresql://aiot_user:aiot_secret@database:5432/aiot_db
       - KAFKA_BOOTSTRAP_SERVERS=message-queue:9092
       - MINIO_ENDPOINT=file-storage:9000

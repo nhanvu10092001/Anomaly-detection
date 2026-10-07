@@ -1,0 +1,71 @@
+# Cấu hình Backend / Inference Engine (cũng được Edge Agent dùng lại cho phần inference).
+# Biến môi trường trùng tên key (viết hoa, vd KAFKA_BOOTSTRAP_SERVERS) sẽ ghi đè giá trị ở đây.
+# Đổi file: đặt BACKEND_CONFIG=/path/to/config.yaml
+
+project_name: Edge AIoT Fall Detection System
+api_v1_str: /api/v1
+ws_video_path: /ws/video
+ws_telemetry_path: /ws/telemetry
+cors_origins:
+  - http://localhost:3000
+  - http://127.0.0.1:3000
+  - "*"
+
+database_url: sqlite+aiosqlite:///./aiot.db
+
+kafka_bootstrap_servers: localhost:9092
+kafka_topic_alerts: aiot.alerts
+kafka_topic_telemetry: aiot.telemetry
+kafka_topic_commands: aiot.commands
+kafka_group_id: aiot-backend-worker
+
+minio_endpoint: localhost:9000
+minio_access_key: minioadmin
+minio_secret_key: minioadmin
+minio_bucket: fall-snapshots
+minio_public_url: http://localhost:9000
+
+# ---- Inference ----
+sliding_window_size: 30
+num_keypoints: 17
+frame_interval_sec: 0.1          # 10 FPS
+video_source: null               # null = phát clip UR Fall; số (0) hoặc đường dẫn/RTSP = camera thật
+
+# Debounce: báo ngã khi >= debounce_min trong debounce_window frame gần nhất vượt ngưỡng
+debounce_window: 5
+debounce_min: 3
+
+# Model 1 (Pose, ONNX INT8, chạy bằng ONNX Runtime CPU)
+pose_model_path: backend/models/checkpoints/yolov8n-pose_int8.onnx
+pose_conf_thresh: 0.35
+pose_imgsz: 320
+pose_device: cpu
+
+# Model 2 (Anomaly AutoEncoder, chỉ chấp nhận ONNX INT8)
+# threshold được train_model2_pipeline.py tự cập nhật sau khi huấn luyện
+default_anomaly_model: pruned_student
+anomaly_models:
+  int8_quantized:
+    name: Student INT8 (ONNX Runtime)
+    path: backend/models/checkpoints/student_int8.onnx
+    size_str: 43 KB
+    threshold: 0.023158
+  pruned_student:
+    name: Pruned Student INT8 (ONNX Runtime)
+    path: backend/models/checkpoints/pruned_student_int8.onnx
+    size_str: 43 KB
+    threshold: 0.011243
+  distilled_student:
+    name: Distilled Student INT8 (ONNX Runtime)
+    path: backend/models/checkpoints/distilled_student_int8.onnx
+    size_str: 43 KB
+    threshold: 0.011912
+  teacher_big:
+    name: Teacher Bi-GRU INT8 (ONNX Runtime)
+    path: backend/models/checkpoints/teacher_int8.onnx
+    size_str: 1.28 MB
+    threshold: 0.010649
+
+# Clip UR Fall dùng làm camera giả lập (thư mục backend/data/ur_fall_dataset)
+adl_clips: [adl-01-cam0.mp4, adl-02-cam0.mp4, adl-03-cam0.mp4, adl-04-cam0.mp4]
+fall_clips: [fall-01-cam0.mp4, fall-02-cam0.mp4, fall-03-cam0.mp4, fall-04-cam0.mp4, fall-06-cam0.mp4]

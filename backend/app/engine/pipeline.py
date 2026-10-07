@@ -6,6 +6,7 @@ import collections
 import numpy as np
 import cv2
 
+from backend.app.core.config import settings
 from backend.app.core.model_manager import model_manager
 from backend.app.engine.pose_detector import PoseDetector
 from backend.app.engine.preprocessor import PosePreprocessor
@@ -35,20 +36,9 @@ class RealVideoClipPlayer:
         self.cache_dir = os.path.join(self.data_dir, "cached_clips")
 
         # Danh sách kịch bản đi lại thường nhật (ADL - Activities of Daily Living)
-        self.adl_clips = [
-            "adl-01-cam0.mp4",
-            "adl-02-cam0.mp4",
-            "adl-03-cam0.mp4",
-            "adl-04-cam0.mp4"
-        ]
+        self.adl_clips = settings.ADL_CLIPS
         # Danh sách kịch bản té ngã thực tế (Fall Scenarios)
-        self.fall_clips = [
-            "fall-01-cam0.mp4",
-            "fall-02-cam0.mp4",
-            "fall-03-cam0.mp4",
-            "fall-04-cam0.mp4",
-            "fall-06-cam0.mp4"
-        ]
+        self.fall_clips = settings.FALL_CLIPS
 
         self.current_mode = "ADL"
         self.clip_idx = 0
@@ -167,8 +157,12 @@ class InferencePipeline:
     - Nén frame JPEG và đóng gói gói tin Telemetry
     """
 
-    def __init__(self, source: int | str = 0, window_size: int = 30):
+    DEBOUNCE_WINDOW = settings.DEBOUNCE_WINDOW
+    DEBOUNCE_MIN = settings.DEBOUNCE_MIN
+
+    def __init__(self, window_size: int = settings.SLIDING_WINDOW_SIZE):
         self.window_size = window_size
+        self.recent_over = collections.deque(maxlen=self.DEBOUNCE_WINDOW)
         self.preprocessor = PosePreprocessor(window_size=window_size)
         self.pose_detector = PoseDetector()
 
@@ -182,7 +176,7 @@ class InferencePipeline:
         # Kiểm tra nguồn camera vật lý
         self.has_physical_cam = False
         self.cap = None
-        video_src_env = os.getenv("VIDEO_SOURCE")
+        video_src_env = settings.VIDEO_SOURCE
         if video_src_env is not None:
             try:
                 src_val = int(video_src_env) if video_src_env.isdigit() else video_src_env
@@ -197,6 +191,14 @@ class InferencePipeline:
     def trigger_fall_simulation(self, duration_sec: float = 3.5):
         """Kích hoạt trạng thái té ngã và chuyển camera sang kịch bản ngã thực tế."""
         self.clip_player.trigger_fall(duration_sec)
+
+    def _debounced_over_threshold(self, anomaly_score: float) -> bool:
+        """
+        Chỉ báo ngã khi >= DEBOUNCE_MIN trong DEBOUNCE_WINDOW frame gần nhất vượt ngưỡng.
+        Một frame nhiễu keypoint đơn lẻ không còn kích hoạt báo động giả (độ trễ thêm ~0.3s ở 10 FPS).
+        """
+        self.recent_over.append(anomaly_score > model_manager.threshold)
+        return sum(self.recent_over) >= self.DEBOUNCE_MIN
 
     def process_frame(self) -> tuple[bytes, dict]:
         """
@@ -232,10 +234,9 @@ class InferencePipeline:
                 window_data = np.array(self.buffer, dtype=np.float32)
                 anomaly_score, lat_stage2 = model_manager.infer_reconstruction(window_data)
 
-        # Quyết định trạng thái
-        if anomaly_score > model_manager.threshold:
-            is_fall = True
-        elif is_fall_clip and time.time() < self.clip_player.force_fall_until:
+        # Quyết định trạng thái (debounce: cần nhiều frame liên tiếp vượt ngưỡng)
+        is_fall = self._debounced_over_threshold(anomaly_score)
+        if not is_fall and is_fall_clip and time.time() < self.clip_player.force_fall_until:
             is_fall = True
             if anomaly_score <= model_manager.threshold:
                 anomaly_score = model_manager.threshold * 2.5
@@ -292,8 +293,7 @@ class InferencePipeline:
                 window_data = np.array(self.buffer, dtype=np.float32)
                 anomaly_score, lat_stage2 = model_manager.infer_reconstruction(window_data)
 
-        if anomaly_score > model_manager.threshold:
-            is_fall = True
+        is_fall = self._debounced_over_threshold(anomaly_score)
 
         annotated_frame = self.pose_detector.draw_skeleton(raw_frame, keypoints, bbox, is_fall=is_fall)
 
