@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Activity, ShieldCheck, Radio, Server, CheckCircle2, ShieldAlert } from 'lucide-react';
+import { Activity, Radio, Server, CheckCircle2 } from 'lucide-react';
 import { useWebSocketStream } from '@/hooks/useWebSocketStream';
 import VideoPlayer from '@/components/VideoPlayer';
 import TelemetryChart from '@/components/TelemetryChart';
@@ -16,15 +16,18 @@ export default function Home() {
     telemetry,
     scoreHistory,
     isConnected,
+    cameraState,
+    cameraError,
+    retryCamera,
     alerts,
     acknowledgeAlert
   } = useWebSocketStream(backendUrl);
 
   const status = telemetry?.status ?? 'NORMAL';
   const anomalyScore = telemetry?.anomaly_score ?? 0;
-  const threshold = telemetry?.threshold ?? 0.023158;
-  const isSynthetic = telemetry?.is_synthetic ?? false;
-  const deviceId = telemetry?.device_id ?? 'edge-device-01';
+  const threshold = telemetry?.threshold ?? 0;
+  const modelName = telemetry?.active_model_name;
+  const modelSize = telemetry?.model_size;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-slate-950">
@@ -40,13 +43,9 @@ export default function Home() {
                 <h1 className="text-lg font-extrabold tracking-tight text-slate-100">
                   Hệ Thống Giám Sát Té Ngã AIoT (Edge Fall Surveillance)
                 </h1>
-                <span className="text-[10px] uppercase font-mono font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-950/80 text-emerald-400 border border-emerald-800/60 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  Mô hình Tối Ưu Đã Kích Hoạt
-                </span>
               </div>
               <p className="text-xs text-slate-400">
-                Stage 1 YOLOv8n-Pose INT8 (4.16 MB) + Stage 2 Student Autoencoder INT8 (43 KB) trên thiết bị biên ({deviceId})
+                {modelName ? `Stage 1 YOLOv8n-Pose INT8 + Stage 2 ${modelName}${modelSize ? ` (${modelSize})` : ''}` : 'Đang chờ dữ liệu từ backend...'}
               </p>
             </div>
           </div>
@@ -55,13 +54,8 @@ export default function Home() {
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800">
               <Radio className={`w-3.5 h-3.5 ${isConnected ? 'text-emerald-400 animate-pulse' : 'text-rose-500'}`} />
               <span className="text-slate-300 font-mono">
-                {isConnected ? `Edge Gateway: ${deviceId} (ONLINE)` : 'Edge Gateway: OFFLINE'}
+                {isConnected ? 'Backend: ONLINE' : 'Backend: OFFLINE'}
               </span>
-            </div>
-
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-300">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span>Chế độ: Production</span>
             </div>
           </div>
         </div>
@@ -83,8 +77,10 @@ export default function Home() {
               frameUrl={frameUrl}
               status={status}
               isConnected={isConnected}
-              isSynthetic={isSynthetic}
-              backendUrl={backendUrl}
+              cameraState={cameraState}
+              cameraError={cameraError}
+              fps={telemetry?.fps}
+              onRetryCamera={retryCamera}
             />
 
             <TelemetryChart
@@ -106,9 +102,6 @@ export default function Home() {
                   <Server className="w-4 h-4 text-cyan-400" />
                   <span>Quy Trình Xử Lý AIoT Biên</span>
                 </div>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800/60 font-semibold">
-                  HOẠT ĐỘNG 24/7
-                </span>
               </div>
 
               <div className="flex flex-col gap-2.5 text-xs">
@@ -124,15 +117,15 @@ export default function Home() {
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <div>
                     <span className="font-semibold text-slate-200 block">Tầng 2: Anomaly AutoEncoder INT8 (ONNX)</span>
-                    <span className="text-slate-400 text-[11px]">Mô hình lượng hóa INT8 siêu nhẹ 43 KB, độ trễ suy luận chỉ 0.4ms.</span>
+                    <span className="text-slate-400 text-[11px]">Phát hiện bất thường theo sai số tái tạo trên cửa sổ 30 frame.</span>
                   </div>
                 </div>
 
                 <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800/80 flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-semibold text-slate-200 block">Cảnh Báo Kép: Âm Thanh Tại Chỗ + Cloud S3</span>
-                    <span className="text-slate-400 text-[11px]">Hú còi siren tần số 960Hz-1440Hz tại biên và đẩy ảnh snapshot lên MinIO.</span>
+                    <span className="font-semibold text-slate-200 block">Cảnh Báo & Lưu Trữ Sự Cố</span>
+                    <span className="text-slate-400 text-[11px]">Cảnh báo trên dashboard và lưu ảnh snapshot lên MinIO.</span>
                   </div>
                 </div>
               </div>

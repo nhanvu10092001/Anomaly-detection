@@ -125,6 +125,7 @@ async def websocket_webcam_feed(websocket: WebSocket):
                 if frame is not None:
                     out_jpeg, tel = pipeline.process_external_frame(frame)
                     await websocket.send_bytes(out_jpeg)
+                    await websocket.send_json(tel)
     except WebSocketDisconnect:
         pass
     except Exception as e:
