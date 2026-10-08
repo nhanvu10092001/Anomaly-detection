@@ -117,6 +117,10 @@ async def websocket_webcam_feed(websocket: WebSocket):
     await websocket.accept()
     import cv2
     import numpy as np
+    import time
+    from backend.app.infrastructure.kafka_consumer import kafka_worker
+
+    last_alert_time = 0
     try:
         while True:
             message = await websocket.receive()
@@ -128,6 +132,25 @@ async def websocket_webcam_feed(websocket: WebSocket):
                     out_jpeg, tel = pipeline.process_external_frame(frame)
                     await websocket.send_bytes(out_jpeg)
                     await websocket.send_json(tel)
+
+                    if tel.get("status") == "FALL_DETECTED":
+                        now = time.time()
+                        if now - last_alert_time > 5.0:
+                            last_alert_time = now
+                            event_id = f"evt_webcam_{int(now * 1000)}"
+                            alert_payload = {
+                                "event_id": event_id,
+                                "device_id": "webcam-local",
+                                "timestamp": now,
+                                "event_type": "FALL_DETECTED",
+                                "anomaly_score": tel.get("anomaly_score", 0.0),
+                                "threshold": tel.get("threshold", 0.0),
+                                "snapshot_url": "",
+                                "snapshot_key": "",
+                                "model_used": tel.get("active_model_name", "unknown")
+                            }
+                            # Lưu vào DB & Push sang /ws/alerts
+                            await kafka_worker._process_alert(alert_payload)
     except WebSocketDisconnect:
         pass
     except Exception as e:
