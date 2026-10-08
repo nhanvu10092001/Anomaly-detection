@@ -1,3 +1,4 @@
+from backend.app.core.logger import log
 import asyncio
 import json
 import time

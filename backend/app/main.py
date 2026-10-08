@@ -1,3 +1,4 @@
+from backend.app.core.logger import log
 import asyncio
 import time
 from contextlib import asynccontextmanager
@@ -6,27 +7,32 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.core.config import settings
 from backend.app.db.session import init_db
-from backend.app.workers.kafka_consumer import kafka_worker
-from backend.app.api.websocket_routes import router as ws_router
-from backend.app.api.event_routes import router as event_router
+from backend.app.infrastructure.kafka_consumer import kafka_worker
+from backend.app.api.routers.websockets import router as ws_router
+from backend.app.api.routers.events import router as event_router
+from backend.app.services.engine_runner import engine_runner
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 1. Khởi tạo Database Tables (nếu chưa có)
     try:
         await init_db()
-        print("✓ [Database]: Đã khởi tạo schema bảng fall_events thành công.")
+        log.info("✓ [Database]: Đã khởi tạo schema bảng fall_events thành công.")
     except Exception as e:
-        print(f"[Database Init Warning]: {e}")
+        log.info(f"[Database Init Warning]: {e}")
 
     # 2. Khởi chạy Kafka Alert Consumer Background Worker
     loop = asyncio.get_running_loop()
     kafka_worker.start(loop)
 
+    # 3. Khởi chạy Local Engine Runner
+    engine_runner.start()
+
     yield
 
-    # 3. Dọn dẹp tài nguyên khi dừng server
+    # 4. Dọn dẹp tài nguyên khi dừng server
     kafka_worker.stop()
+    engine_runner.stop()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

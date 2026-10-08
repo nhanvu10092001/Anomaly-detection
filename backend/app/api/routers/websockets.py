@@ -1,10 +1,11 @@
+from backend.app.core.logger import log
 import asyncio
 import json
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException
 from pydantic import BaseModel
 from backend.app.core.config import settings
 from backend.app.core.model_manager import model_manager
-from backend.app.core.ws_hub import ws_hub
+from backend.app.infrastructure.ws_hub import ws_hub
 from backend.app.engine.pipeline import pipeline
 
 router = APIRouter()
@@ -66,7 +67,7 @@ async def websocket_edge_feed(websocket: WebSocket, device_id: str):
     """
     await websocket.accept()
     ws_hub.register_edge_feed(device_id, websocket)
-    print(f"-> [WS Edge Feed]: Thiết bị {device_id} đã kết nối phát luồng video.")
+    log.info(f"-> [WS Edge Feed]: Thiết bị {device_id} đã kết nối phát luồng video.")
     try:
         while True:
             message = await websocket.receive()
@@ -80,9 +81,9 @@ async def websocket_edge_feed(websocket: WebSocket, device_id: str):
                 except Exception:
                     pass
     except WebSocketDisconnect:
-        print(f"-> [WS Edge Feed]: Thiết bị {device_id} đã ngắt kết nối phát luồng.")
+        log.info(f"-> [WS Edge Feed]: Thiết bị {device_id} đã ngắt kết nối phát luồng.")
     except Exception as e:
-        print(f"[WS Edge Feed Error]: {e}")
+        log.info(f"[WS Edge Feed Error]: {e}")
     finally:
         ws_hub.unregister_edge_feed(device_id)
 
@@ -96,7 +97,8 @@ async def mjpeg_video_feed(device_id: str = "edge-device-01"):
         while True:
             frame = ws_hub.get_edge_frame(device_id)
             if frame is None:
-                frame, _ = pipeline.process_frame()
+                continue
+                frame = ws_hub.get_edge_frame("local-sim")
             yield (b"--frame\r\n"
                    b"Content-Type: image/jpeg\r\n\r\n" + frame + b"\r\n")
             await asyncio.sleep(settings.FRAME_INTERVAL_SEC)
@@ -129,7 +131,7 @@ async def websocket_webcam_feed(websocket: WebSocket):
     except WebSocketDisconnect:
         pass
     except Exception as e:
-        print(f"[WS Webcam Feed Error]: {e}")
+        log.info(f"[WS Webcam Feed Error]: {e}")
 
 @router.websocket("/ws/video")
 @router.websocket("/ws/video/{device_id}")
@@ -146,14 +148,15 @@ async def websocket_video_endpoint(websocket: WebSocket, device_id: str = "edge-
             if edge_frame is not None:
                 await websocket.send_bytes(edge_frame)
             else:
-                jpeg_bytes, _ = pipeline.process_frame()
-                await websocket.send_bytes(jpeg_bytes)
+                jpeg_bytes = ws_hub.get_edge_frame("local-sim")
+                if jpeg_bytes:
+                    await websocket.send_bytes(jpeg_bytes)
             # 10 FPS
             await asyncio.sleep(settings.FRAME_INTERVAL_SEC)
     except WebSocketDisconnect:
         pass
     except Exception as e:
-        print(f"[WS Video Error]: {e}")
+        log.info(f"[WS Video Error]: {e}")
 
 @router.websocket("/ws/alerts")
 async def websocket_alerts_endpoint(websocket: WebSocket):
@@ -207,7 +210,7 @@ async def websocket_telemetry_endpoint(websocket: WebSocket, device_id: str = "e
                 elif last_tel:
                     await websocket.send_json(last_tel)
                 else:
-                    _, telemetry = pipeline.process_frame()
+                    telemetry = ws_hub.latest_telemetry.get("local-sim")
                     last_tel = telemetry
                     await websocket.send_json(telemetry)
                 await asyncio.sleep(settings.FRAME_INTERVAL_SEC)

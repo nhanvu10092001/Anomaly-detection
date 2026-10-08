@@ -22,11 +22,11 @@ class RealVideoClipPlayer:
     def __init__(self):
         # Xác định thư mục dữ liệu (hỗ trợ cả môi trường docker /app/backend và local repo)
         possible_dirs = [
-            "backend/data",
-            "/app/backend/data",
-            os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../backend/data"))
+            "backend/assets",
+            "/app/backend/assets",
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../backend/assets"))
         ]
-        self.data_dir = "backend/data"
+        self.data_dir = "backend/assets"
         for d in possible_dirs:
             if os.path.exists(os.path.join(d, "ur_fall_dataset")):
                 self.data_dir = d

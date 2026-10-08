@@ -36,7 +36,7 @@ debounce_window: 5
 debounce_min: 3
 
 # Model 1 (Pose, ONNX INT8, chạy bằng ONNX Runtime CPU)
-pose_model_path: backend/models/checkpoints/yolov8n-pose_int8.onnx
+pose_model_path: backend/assets/checkpoints/yolov8n-pose_int8.onnx
 pose_conf_thresh: 0.35
 pose_imgsz: 320
 pose_device: cpu
@@ -47,25 +47,25 @@ default_anomaly_model: pruned_student
 anomaly_models:
   int8_quantized:
     name: Student INT8 (ONNX Runtime)
-    path: backend/models/checkpoints/student_int8.onnx
+    path: backend/assets/checkpoints/student_int8.onnx
     size_str: 43 KB
     threshold: 0.023158
   pruned_student:
     name: Pruned Student INT8 (ONNX Runtime)
-    path: backend/models/checkpoints/pruned_student_int8.onnx
+    path: backend/assets/checkpoints/pruned_student_int8.onnx
     size_str: 43 KB
     threshold: 0.011243
   distilled_student:
     name: Distilled Student INT8 (ONNX Runtime)
-    path: backend/models/checkpoints/distilled_student_int8.onnx
+    path: backend/assets/checkpoints/distilled_student_int8.onnx
     size_str: 43 KB
     threshold: 0.011912
   teacher_big:
     name: Teacher Bi-GRU INT8 (ONNX Runtime)
-    path: backend/models/checkpoints/teacher_int8.onnx
+    path: backend/assets/checkpoints/teacher_int8.onnx
     size_str: 1.28 MB
     threshold: 0.010649
 
-# Clip UR Fall dùng làm camera giả lập (thư mục backend/data/ur_fall_dataset)
+# Clip UR Fall dùng làm camera giả lập (thư mục backend/assets/ur_fall_dataset)
 adl_clips: [adl-01-cam0.mp4, adl-02-cam0.mp4, adl-03-cam0.mp4, adl-04-cam0.mp4]
 fall_clips: [fall-01-cam0.mp4, fall-02-cam0.mp4, fall-03-cam0.mp4, fall-04-cam0.mp4, fall-06-cam0.mp4]

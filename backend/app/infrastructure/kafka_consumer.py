@@ -1,3 +1,4 @@
+from backend.app.core.logger import log
 import asyncio
 import json
 import logging
@@ -6,7 +7,7 @@ import time
 from kafka import KafkaConsumer
 from sqlalchemy import select
 from backend.app.core.config import settings
-from backend.app.core.ws_hub import ws_hub
+from backend.app.infrastructure.ws_hub import ws_hub
 from backend.app.db.session import AsyncSessionLocal
 from backend.app.db.models import FallEvent
 

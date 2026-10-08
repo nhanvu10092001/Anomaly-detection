@@ -3,10 +3,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, func
 from backend.app.db.session import get_db
 from backend.app.db.models import FallEvent
+from backend.app.domain.schemas import PaginatedFallEvents, FallEventStats, AcknowledgeResponse
 
 router = APIRouter(prefix="/api/events", tags=["Fall Events"])
 
-@router.get("")
+@router.get("", response_model=PaginatedFallEvents)
 async def get_fall_events(
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
@@ -32,10 +33,10 @@ async def get_fall_events(
         "total": total,
         "limit": limit,
         "offset": offset,
-        "events": [e.to_dict() for e in events]
+        "events": events
     }
 
-@router.get("/stats")
+@router.get("/stats", response_model=FallEventStats)
 async def get_event_stats(db: AsyncSession = Depends(get_db)):
     """Thống kê tổng số vụ ngã, số vụ chưa giải quyết."""
     total_res = await db.execute(select(func.count(FallEvent.id)))
@@ -48,7 +49,7 @@ async def get_event_stats(db: AsyncSession = Depends(get_db)):
         "active_devices": devices_res.scalar() or 0
     }
 
-@router.post("/{event_id}/acknowledge")
+@router.post("/{event_id}/acknowledge", response_model=AcknowledgeResponse)
 async def acknowledge_event(event_id: str, db: AsyncSession = Depends(get_db)):
     """Xác nhận đã xử lý sự cố té ngã."""
     query = select(FallEvent).where(FallEvent.event_id == event_id)
@@ -57,9 +58,12 @@ async def acknowledge_event(event_id: str, db: AsyncSession = Depends(get_db)):
 
     if not event:
         # Thử tìm theo primary key id
-        query_id = select(FallEvent).where(FallEvent.id == event_id)
-        res_id = await db.execute(query_id)
-        event = res_id.scalar_one_or_none()
+        try:
+            query_id = select(FallEvent).where(FallEvent.id == int(event_id))
+            res_id = await db.execute(query_id)
+            event = res_id.scalar_one_or_none()
+        except ValueError:
+            pass
 
     if not event:
         raise HTTPException(status_code=404, detail="Không tìm thấy sự kiện")
@@ -71,5 +75,5 @@ async def acknowledge_event(event_id: str, db: AsyncSession = Depends(get_db)):
 
     return {
         "success": True,
-        "event": event.to_dict()
+        "event": event
     }
