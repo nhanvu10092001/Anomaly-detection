@@ -2,6 +2,7 @@ import os
 import time
 import json
 import io
+import base64
 import uuid
 import threading
 from kafka import KafkaProducer
@@ -204,21 +205,10 @@ def main():
                     snapshot_name = f"fall_{DEVICE_ID}_{int(now)}.jpg"
                     snapshot_url = f"{MINIO_PUBLIC_URL}/{MINIO_BUCKET}/{snapshot_name}"
 
-                    # Bước 3.1: Đẩy ảnh Snapshot trực tiếp từ Edge lên MinIO
-                    if minio_client:
-                        try:
-                            minio_client.put_object(
-                                bucket_name=MINIO_BUCKET,
-                                object_name=snapshot_name,
-                                data=io.BytesIO(jpeg_bytes),
-                                length=len(jpeg_bytes),
-                                content_type="image/jpeg"
-                            )
-                            print(f"📸 [MinIO Snapshot Uploaded]: {snapshot_name} ({len(jpeg_bytes)/1024:.1f} KB)")
-                        except Exception as e:
-                            print(f"[MinIO Upload Error]: {e}")
+                    # Bước 3.1: Mã hoá ảnh bằng Base64 để gửi qua Kafka
+                    image_base64 = base64.b64encode(jpeg_bytes).decode('utf-8')
 
-                    # Bước 3.2: Bắn Event vào Kafka Topic aiot.alerts
+                    # Bước 3.2: Bắn Event vào Kafka Topic aiot.alerts kèm theo ảnh
                     alert_payload = {
                         "event_id": event_id,
                         "device_id": DEVICE_ID,
@@ -226,9 +216,9 @@ def main():
                         "event_type": "FALL_DETECTED",
                         "anomaly_score": float(telemetry["anomaly_score"]),
                         "threshold": float(telemetry["threshold"]),
-                        "snapshot_url": snapshot_url,
                         "snapshot_key": snapshot_name,
-                        "model_used": telemetry.get("active_model_name", "student_int8")
+                        "model_used": telemetry.get("active_model_name", "student_int8"),
+                        "image_base64": image_base64
                     }
 
                     if producer:

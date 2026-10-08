@@ -81,13 +81,17 @@ export default function EventLogsTable({ alerts, onAcknowledge }: EventLogsTable
                     </td>
                     <td className="py-3 px-4">
                       {item.snapshot_url ? (
-                        <button
+                        <div
+                          className="relative w-16 h-12 rounded overflow-hidden cursor-pointer border border-slate-700 hover:border-cyan-500 transition-colors"
                           onClick={() => setSelectedSnapshot(item.snapshot_url)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-950/60 hover:bg-cyan-900/80 text-cyan-300 border border-cyan-800/60 text-[11px] transition-colors"
                         >
-                          <ImageIcon className="w-3 h-3" />
-                          Xem ảnh
-                        </button>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={item.snapshot_url}
+                            alt="Snapshot"
+                            className="object-cover w-full h-full"
+                          />
+                        </div>
                       ) : (
                         <span className="text-slate-600 text-[11px]">Không có</span>
                       )}

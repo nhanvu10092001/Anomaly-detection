@@ -118,6 +118,7 @@ async def websocket_webcam_feed(websocket: WebSocket):
     import cv2
     import numpy as np
     import time
+    import base64
     from backend.app.infrastructure.kafka_consumer import kafka_worker
 
     last_alert_time = 0
@@ -146,8 +147,9 @@ async def websocket_webcam_feed(websocket: WebSocket):
                                 "anomaly_score": tel.get("anomaly_score", 0.0),
                                 "threshold": tel.get("threshold", 0.0),
                                 "snapshot_url": "",
-                                "snapshot_key": "",
-                                "model_used": tel.get("active_model_name", "unknown")
+                                "snapshot_key": f"{event_id}.jpg",
+                                "model_used": tel.get("active_model_name", "unknown"),
+                                "image_base64": base64.b64encode(out_jpeg).decode("utf-8")
                             }
                             # Lưu vào DB & Push sang /ws/alerts
                             await kafka_worker._process_alert(alert_payload)
