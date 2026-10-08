@@ -14,7 +14,7 @@ class FallEventBase(BaseModel):
     status: str
 
 class FallEventResponse(FallEventBase):
-    id: int
+    id: str
     model_config = ConfigDict(from_attributes=True)
 
 class PaginatedFallEvents(BaseModel):
