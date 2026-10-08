@@ -1,36 +1,34 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Edge AIoT Fall Detection Dashboard 📊
 
-## Getting Started
+Giao diện điều khiển (Dashboard) thời gian thực cho hệ thống Edge AIoT phát hiện té ngã, được xây dựng bằng **Next.js 14**, **Tailwind CSS**, và **WebSocket**.
 
-First, run the development server:
+## ✨ Tính năng chính
+- **Live Video Stream:** Hiển thị luồng video (JPEG frames) từ Edge Device với độ trễ cực thấp (< 50ms) trên HTML5 Canvas.
+- **Real-time Telemetry:** Cập nhật liên tục dữ liệu từ Kafka/WebSocket và vẽ biểu đồ Anomaly Score thời gian thực so với Threshold.
+- **Instant Alarm:** Cảnh báo bằng âm thanh và hiệu ứng UI khẩn cấp (viền đỏ nhấp nháy toàn màn hình) ngay khi nhận tín hiệu `FALL_DETECTED`.
+- **Edge Model Switcher:** Bảng điều khiển từ xa cho phép gửi lệnh thay đổi mô hình đang chạy (Base FP32, Distilled, Pruned, INT8) on-the-fly mà không cần khởi động lại Edge Device.
+- **Performance HUD:** Hiển thị FPS, Latency Breakdown (Stage 1 / Stage 2) và RAM usage để giám sát thiết bị Edge.
 
+## 🚀 Hướng dẫn khởi chạy (Local)
+
+Yêu cầu: Đã cài đặt [Node.js](https://nodejs.org/) 18.x hoặc cao hơn.
+
+Cài đặt các gói phụ thuộc:
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Khởi chạy Development Server:
+```bash
+npm run dev
+```
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Mở trình duyệt và truy cập [http://localhost:3000](http://localhost:3000) để xem giao diện Dashboard. 
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+> **Lưu ý:** Dashboard cần kết nối đến Backend/Kafka/Edge (chạy ở cổng `8000` và `9092`) để nhận luồng video và telemetry. Đảm bảo bạn đã dùng Docker Compose (ở thư mục gốc) hoặc chạy Backend thủ công trước.
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 🛠 Công nghệ (Tech Stack)
+- **Framework:** Next.js (App Router)
+- **Styling:** Tailwind CSS + Lucide Icons
+- **Data Visualization:** Recharts (đồ thị đường realtime)
+- **Communication:** WebSockets (Video streaming + Telemetry)
