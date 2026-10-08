@@ -1,7 +1,7 @@
 from backend.app.core.logger import log
 import asyncio
 from backend.app.core.config import settings
-from backend.app.engine.pipeline import pipeline
+from backend.app.engine import pipeline
 from backend.app.infrastructure.ws_hub import ws_hub
 
 class EngineRunner:

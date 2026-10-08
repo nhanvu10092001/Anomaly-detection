@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.core.config import settings
 from backend.app.db.session import init_db
-from backend.app.infrastructure.kafka_consumer import kafka_worker
+from backend.app.infrastructure import kafka_worker
 from backend.app.api.routers.websockets import router as ws_router
 from backend.app.api.routers.events import router as event_router
 from backend.app.services.engine_runner import engine_runner

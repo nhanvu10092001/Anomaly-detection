@@ -7,13 +7,9 @@ import time
 import base64
 import io
 from datetime import timedelta
-from kafka import KafkaConsumer
+from typing import Callable
 from sqlalchemy import select
-from minio import Minio
 
-from backend.app.core.config import settings
-from backend.app.infrastructure.ws_hub import ws_hub
-from backend.app.db.session import AsyncSessionLocal
 from backend.app.db.models import FallEvent
 
 logger = logging.getLogger("KafkaAlertConsumer")
@@ -25,30 +21,39 @@ class KafkaAlertConsumerWorker:
     2. Lưu bản ghi sự cố vào PostgreSQL Database (bảng fall_events).
     3. Đẩy thông báo khẩn cấp realtime tới Frontend qua WebSocket.
     """
-    def __init__(self):
+    def __init__(
+        self,
+        minio_client,
+        minio_bucket: str,
+        consumer_factory: Callable,
+        db_session_factory: Callable,
+        ws_broadcaster,
+        default_threshold: float
+    ):
         self.running = False
         self.thread: threading.Thread | None = None
         self.loop: asyncio.AbstractEventLoop | None = None
-        self.minio_client = None
-        
-        try:
-            self.minio_client = Minio(
-                settings.MINIO_ENDPOINT,
-                access_key=settings.MINIO_ACCESS_KEY,
-                secret_key=settings.MINIO_SECRET_KEY,
-                secure=False
-            )
-            if not self.minio_client.bucket_exists(settings.MINIO_BUCKET):
-                self.minio_client.make_bucket(settings.MINIO_BUCKET)
-        except Exception as e:
-            logger.error(f"[MinIO Init Error]: {e}")
+
+        self.minio_client = minio_client
+        self.minio_bucket = minio_bucket
+        self.consumer_factory = consumer_factory
+        self.db_session_factory = db_session_factory
+        self.ws_broadcaster = ws_broadcaster
+        self.default_threshold = default_threshold
+
+        if self.minio_client:
+            try:
+                if not self.minio_client.bucket_exists(self.minio_bucket):
+                    self.minio_client.make_bucket(self.minio_bucket)
+            except Exception as e:
+                logger.error(f"[MinIO Init Error]: {e}")
 
     def start(self, loop: asyncio.AbstractEventLoop):
         self.running = True
         self.loop = loop
         self.thread = threading.Thread(target=self._run_consumer, daemon=True)
         self.thread.start()
-        logger.info(f"-> [Kafka Consumer Worker] Đã khởi chạy lắng nghe topic '{settings.KAFKA_TOPIC_ALERTS}'...")
+        logger.info("-> [Kafka Consumer Worker] Đã khởi chạy lắng nghe alerts...")
 
     def stop(self):
         self.running = False
@@ -59,16 +64,8 @@ class KafkaAlertConsumerWorker:
         while self.running:
             try:
                 if consumer is None:
-                    consumer = KafkaConsumer(
-                        settings.KAFKA_TOPIC_ALERTS,
-                        bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS.split(","),
-                        group_id=settings.KAFKA_GROUP_ID,
-                        auto_offset_reset="latest",
-                        enable_auto_commit=True,
-                        value_deserializer=lambda m: json.loads(m.decode("utf-8")),
-                        consumer_timeout_ms=1000
-                    )
-                    logger.info(f"✓ [Kafka Consumer] Đã kết nối thành công tới Kafka tại {settings.KAFKA_BOOTSTRAP_SERVERS}")
+                    consumer = self.consumer_factory()
+                    logger.info("✓ [Kafka Consumer] Đã kết nối thành công tới Kafka")
 
                 for message in consumer:
                     if not self.running:
@@ -99,26 +96,26 @@ class KafkaAlertConsumerWorker:
             try:
                 image_bytes = base64.b64decode(alert["image_base64"])
                 snapshot_name = alert.get("snapshot_key") or f"fall_{int(time.time())}.jpg"
-                
+
                 self.minio_client.put_object(
-                    bucket_name=settings.MINIO_BUCKET,
+                    bucket_name=self.minio_bucket,
                     object_name=snapshot_name,
                     data=io.BytesIO(image_bytes),
                     length=len(image_bytes),
                     content_type="image/jpeg"
                 )
-                
+
                 # Tạo presigned URL có giá trị trong 7 ngày
                 snapshot_url = self.minio_client.presigned_get_object(
-                    bucket_name=settings.MINIO_BUCKET,
+                    bucket_name=self.minio_bucket,
                     object_name=snapshot_name,
                     expires=timedelta(days=7)
                 )
-                
+
                 # Ghi đè url trong dict để lưu DB và gửi cho FE
                 alert["snapshot_url"] = snapshot_url
                 logger.info(f"✓ [MinIO] Uploaded & Gen presigned URL: {snapshot_url.split('?')[0]}...")
-                
+
                 # Xóa base64 khỏi payload để tránh nặng khi gửi qua WebSocket
                 del alert["image_base64"]
             except Exception as e:
@@ -126,7 +123,7 @@ class KafkaAlertConsumerWorker:
 
         # 1. Lưu vào Database
         try:
-            async with AsyncSessionLocal() as session:
+            async with self.db_session_factory() as session:
                 # Kiểm tra tránh duplicate event_id
                 event_id = alert.get("event_id") or f"evt_{alert.get('device_id')}_{int(alert.get('timestamp', time.time()))}"
                 existing = await session.execute(select(FallEvent).where(FallEvent.event_id == event_id))
@@ -136,7 +133,7 @@ class KafkaAlertConsumerWorker:
                         device_id=alert.get("device_id", "edge-device-01"),
                         timestamp=float(alert.get("timestamp", time.time())),
                         anomaly_score=float(alert.get("anomaly_score", 0.0)),
-                        threshold=float(alert.get("threshold", settings.ANOMALY_THRESHOLD)),
+                        threshold=float(alert.get("threshold", self.default_threshold)),
                         snapshot_url=snapshot_url,
                         snapshot_key=alert.get("snapshot_key", ""),
                         model_used=alert.get("model_used", "student_int8"),
@@ -150,8 +147,6 @@ class KafkaAlertConsumerWorker:
 
         # 2. Đẩy Realtime tới Frontend qua WebSocket
         try:
-            await ws_hub.broadcast_alert(alert)
+            await self.ws_broadcaster.broadcast_alert(alert)
         except Exception as e:
             logger.error(f"[WS Broadcast Error]: {e}")
-
-kafka_worker = KafkaAlertConsumerWorker()

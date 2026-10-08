@@ -147,7 +147,14 @@ def main():
 
     device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
     print(f"-> Khởi tạo Model 1 (YOLOv8-pose) trên Device: {device}...")
-    detector = PoseDetector(model_path="yolov8n-pose.pt", conf_thresh=0.25, device=device)
+    from backend.app.core.yaml_config import resolve_asset_path
+    detector = PoseDetector(
+        model_path="backend/assets/checkpoints/yolov8n-pose.pt",
+        conf_thresh=0.25,
+        device=device,
+        imgsz=640,
+        resolve_asset_path_fn=resolve_asset_path
+    )
     preprocessor = PosePreprocessor(window_size=args.window_size)
 
     adl_videos = sorted(glob.glob(os.path.join(args.data_dir, "adl-*.mp4")))

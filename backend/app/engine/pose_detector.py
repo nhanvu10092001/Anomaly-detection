@@ -5,9 +5,6 @@ import cv2
 import torch
 from ultralytics import YOLO
 
-from backend.app.core.config import settings
-from backend.app.core.yaml_config import resolve_asset_path
-
 class PoseDetector:
     """
     Stage 1 Pose Detector:
@@ -24,12 +21,12 @@ class PoseDetector:
         (11, 13), (13, 15), (12, 14), (14, 16) # Chân
     ]
 
-    def __init__(self, model_path: str | None = None, conf_thresh: float | None = None, device: str | None = None, imgsz: int | None = None):
-        self.model_path = resolve_asset_path(model_path or settings.POSE_MODEL_PATH)
+    def __init__(self, model_path: str, conf_thresh: float, device: str, imgsz: int, resolve_asset_path_fn):
+        self.model_path = resolve_asset_path_fn(model_path)
         self.is_int8 = "int8" in self.model_path.lower()
-        self.conf_thresh = settings.POSE_CONF_THRESH if conf_thresh is None else conf_thresh
-        self.device = device or settings.POSE_DEVICE
-        self.imgsz = imgsz or settings.POSE_IMGSZ
+        self.conf_thresh = conf_thresh
+        self.device = device
+        self.imgsz = imgsz
         self.model = YOLO(self.model_path, task="pose")
         print(f"✓ [PoseDetector]: Đã kích hoạt Model 1: {os.path.basename(self.model_path)} ({'Quantized INT8 ONNX' if self.is_int8 else 'FP32'}) | device={self.device} | imgsz={self.imgsz}")
 

@@ -4,9 +4,9 @@ import json
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException
 from pydantic import BaseModel
 from backend.app.core.config import settings
-from backend.app.core.model_manager import model_manager
+from backend.app.engine import model_manager
 from backend.app.infrastructure.ws_hub import ws_hub
-from backend.app.engine.pipeline import pipeline
+from backend.app.engine import pipeline
 
 router = APIRouter()
 
@@ -119,7 +119,7 @@ async def websocket_webcam_feed(websocket: WebSocket):
     import numpy as np
     import time
     import base64
-    from backend.app.infrastructure.kafka_consumer import kafka_worker
+    from backend.app.infrastructure import kafka_worker
 
     last_alert_time = 0
     try:

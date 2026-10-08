@@ -6,8 +6,6 @@ import collections
 import numpy as np
 import cv2
 
-from backend.app.core.config import settings
-from backend.app.core.model_manager import model_manager
 from backend.app.engine.pose_detector import PoseDetector
 from backend.app.engine.preprocessor import PosePreprocessor
 
@@ -19,7 +17,7 @@ class RealVideoClipPlayer:
     - Tự động nạp khung xương 17 keypoints (từ cache _meta.npz) giúp pipeline chạy 30 FPS siêu mượt trên CPU.
     - Tự động luân chuyển các kịch bản đi lại bình thường (ADL) và chuyển sang cảnh té ngã khi nhận tín hiệu.
     """
-    def __init__(self):
+    def __init__(self, adl_clips: list[str], fall_clips: list[str]):
         # Xác định thư mục dữ liệu (hỗ trợ cả môi trường docker /app/backend và local repo)
         possible_dirs = [
             "backend/assets",
@@ -36,9 +34,9 @@ class RealVideoClipPlayer:
         self.cache_dir = os.path.join(self.data_dir, "cached_clips")
 
         # Danh sách kịch bản đi lại thường nhật (ADL - Activities of Daily Living)
-        self.adl_clips = settings.ADL_CLIPS
+        self.adl_clips = adl_clips
         # Danh sách kịch bản té ngã thực tế (Fall Scenarios)
-        self.fall_clips = settings.FALL_CLIPS
+        self.fall_clips = fall_clips
 
         self.current_mode = "ADL"
         self.clip_idx = 0
@@ -157,14 +155,24 @@ class InferencePipeline:
     - Nén frame JPEG và đóng gói gói tin Telemetry
     """
 
-    DEBOUNCE_WINDOW = settings.DEBOUNCE_WINDOW
-    DEBOUNCE_MIN = settings.DEBOUNCE_MIN
-
-    def __init__(self, window_size: int = settings.SLIDING_WINDOW_SIZE):
+    def __init__(
+        self,
+        preprocessor: PosePreprocessor,
+        pose_detector: PoseDetector,
+        model_manager,
+        clip_player: RealVideoClipPlayer,
+        window_size: int,
+        debounce_window: int,
+        debounce_min: int,
+        video_source: str | None = None
+    ):
         self.window_size = window_size
+        self.DEBOUNCE_WINDOW = debounce_window
+        self.DEBOUNCE_MIN = debounce_min
         self.recent_over = collections.deque(maxlen=self.DEBOUNCE_WINDOW)
-        self.preprocessor = PosePreprocessor(window_size=window_size)
-        self.pose_detector = PoseDetector()
+        self.preprocessor = preprocessor
+        self.pose_detector = pose_detector
+        self.model_manager = model_manager
 
         # Ring buffer lưu 30 frames vector chuẩn hóa (mỗi vector 34 chiều)
         self.buffer = collections.deque(maxlen=window_size)
@@ -176,16 +184,15 @@ class InferencePipeline:
         # Kiểm tra nguồn camera vật lý
         self.has_physical_cam = False
         self.cap = None
-        video_src_env = settings.VIDEO_SOURCE
-        if video_src_env is not None:
+        if video_source is not None:
             try:
-                src_val = int(video_src_env) if video_src_env.isdigit() else video_src_env
+                src_val = int(video_source) if video_source.isdigit() else video_source
                 self.cap = cv2.VideoCapture(src_val)
                 self.has_physical_cam = self.cap.isOpened()
             except Exception:
                 self.has_physical_cam = False
 
-        self.clip_player = RealVideoClipPlayer()
+        self.clip_player = clip_player
         self.is_synthetic = False
 
     def trigger_fall_simulation(self, duration_sec: float = 3.5):
@@ -197,7 +204,7 @@ class InferencePipeline:
         Chỉ báo ngã khi >= DEBOUNCE_MIN trong DEBOUNCE_WINDOW frame gần nhất vượt ngưỡng.
         Một frame nhiễu keypoint đơn lẻ không còn kích hoạt báo động giả (độ trễ thêm ~0.3s ở 10 FPS).
         """
-        self.recent_over.append(anomaly_score > model_manager.threshold)
+        self.recent_over.append(anomaly_score > self.model_manager.threshold)
         return sum(self.recent_over) >= self.DEBOUNCE_MIN
 
     def process_frame(self) -> tuple[bytes, dict]:
@@ -232,14 +239,14 @@ class InferencePipeline:
             # 3. Tầng 2: Anomaly AutoEncoder
             if len(self.buffer) == self.window_size:
                 window_data = np.array(self.buffer, dtype=np.float32)
-                anomaly_score, lat_stage2 = model_manager.infer_reconstruction(window_data)
+                anomaly_score, lat_stage2 = self.model_manager.infer_reconstruction(window_data)
 
         # Quyết định trạng thái (debounce: cần nhiều frame liên tiếp vượt ngưỡng)
         is_fall = self._debounced_over_threshold(anomaly_score)
         if not is_fall and is_fall_clip and time.time() < self.clip_player.force_fall_until:
             is_fall = True
-            if anomaly_score <= model_manager.threshold:
-                anomaly_score = model_manager.threshold * 2.5
+            if anomaly_score <= self.model_manager.threshold:
+                anomaly_score = self.model_manager.threshold * 2.5
 
         # Vẽ skeleton và kết quả lên frame camera thực tế
         annotated_frame = self.pose_detector.draw_skeleton(raw_frame, keypoints, bbox, is_fall=is_fall)
@@ -258,12 +265,12 @@ class InferencePipeline:
         jpeg_bytes = jpeg_buffer.tobytes()
 
         # Đóng gói Telemetry
-        model_info = model_manager.get_model_info()
+        model_info = self.model_manager.get_model_info()
         telemetry = {
             "timestamp": now,
             "status": "FALL_DETECTED" if is_fall else "NORMAL",
             "anomaly_score": round(float(anomaly_score), 6),
-            "threshold": round(float(model_manager.threshold), 6),
+            "threshold": round(float(self.model_manager.threshold), 6),
             "fps": round(float(self.current_fps), 1),
             "latency_total_ms": round(float(total_lat), 2),
             "latency_stage1_ms": round(float(lat_stage1), 2),
@@ -291,7 +298,7 @@ class InferencePipeline:
             self.buffer.append(norm_vector)
             if len(self.buffer) == self.window_size:
                 window_data = np.array(self.buffer, dtype=np.float32)
-                anomaly_score, lat_stage2 = model_manager.infer_reconstruction(window_data)
+                anomaly_score, lat_stage2 = self.model_manager.infer_reconstruction(window_data)
 
         is_fall = self._debounced_over_threshold(anomaly_score)
 
@@ -307,12 +314,12 @@ class InferencePipeline:
         _, jpeg_buffer = cv2.imencode(".jpg", annotated_frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
         jpeg_bytes = jpeg_buffer.tobytes()
 
-        model_info = model_manager.get_model_info()
+        model_info = self.model_manager.get_model_info()
         telemetry = {
             "timestamp": now,
             "status": "FALL_DETECTED" if is_fall else "NORMAL",
             "anomaly_score": round(float(anomaly_score), 6),
-            "threshold": round(float(model_manager.threshold), 6),
+            "threshold": round(float(self.model_manager.threshold), 6),
             "fps": round(float(self.current_fps), 1),
             "latency_total_ms": round(float(total_lat), 2),
             "latency_stage1_ms": round(float(lat_stage1), 2),
@@ -324,4 +331,3 @@ class InferencePipeline:
         }
         return jpeg_bytes, telemetry
 
-pipeline = InferencePipeline()

@@ -1,10 +1,9 @@
 import os
 from pydantic import BaseModel
 
-from backend.app.core.yaml_config import load_yaml_settings
+from edge.yaml_config import load_yaml_settings
 
 DEFAULT_CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.yaml")
-
 
 class EdgeSettings(BaseModel):
     DEVICE_ID: str
@@ -32,6 +31,27 @@ class EdgeSettings(BaseModel):
     ALARM_DURATION_SEC: float
     BUZZER_GPIO_PIN: int | None = None
 
+    # ---- Inference ----
+    SLIDING_WINDOW_SIZE: int
+    NUM_KEYPOINTS: int
+    VIDEO_SOURCE: str | None = None
+    DEBOUNCE_WINDOW: int
+    DEBOUNCE_MIN: int
+
+    POSE_MODEL_PATH: str
+    POSE_CONF_THRESH: float
+    POSE_IMGSZ: int
+    POSE_DEVICE: str
+
+    DEFAULT_ANOMALY_MODEL: str
+    ANOMALY_MODELS: dict[str, dict]
+
+    ADL_CLIPS: list[str]
+    FALL_CLIPS: list[str]
+
+    @property
+    def ANOMALY_THRESHOLD(self) -> float:
+        return float(self.ANOMALY_MODELS[self.DEFAULT_ANOMALY_MODEL]["threshold"])
 
 settings = load_yaml_settings(EdgeSettings, DEFAULT_CONFIG_PATH, "EDGE_CONFIG")
 settings.BACKEND_WS_URL = settings.BACKEND_WS_URL.format(device_id=settings.DEVICE_ID)
