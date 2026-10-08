@@ -165,3 +165,40 @@ services:
       - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=message-queue:9092
     depends_on:
       - message-queue
+
+  # =================================================================
+  # 8. PROMETHEUS (METRICS SCRAPER)
+  # =================================================================
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: aiot-prometheus
+    restart: unless-stopped
+    networks:
+      - aiot-network
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./devops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+    depends_on:
+      - backend
+
+  # =================================================================
+  # 9. GRAFANA (METRICS DASHBOARD)
+  # =================================================================
+  grafana:
+    image: grafana/grafana:latest
+    container_name: aiot-grafana
+    restart: unless-stopped
+    networks:
+      - aiot-network
+    ports:
+      - "3001:3000"  # Expose at 3001 to avoid conflict với Next.js
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./devops/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+      - ./devops/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards
+    depends_on:
+      - prometheus

@@ -4,6 +4,7 @@ import time
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from prometheus_fastapi_instrumentator import Instrumentator
 
 from backend.app.core.config import settings
 from backend.app.db.session import init_db
@@ -69,3 +70,6 @@ def system_info():
         "kafka_topic_alerts": settings.KAFKA_TOPIC_ALERTS,
         "minio_bucket": settings.MINIO_BUCKET
     }
+
+# Initialize Prometheus Instrumentator
+Instrumentator().instrument(app).expose(app, endpoint="/metrics")

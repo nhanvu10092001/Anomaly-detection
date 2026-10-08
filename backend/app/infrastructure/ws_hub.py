@@ -1,3 +1,4 @@
+from backend.app.api.routers.metrics_collector import update_metrics, increment_fall_event
 from backend.app.core.logger import log
 import asyncio
 import json
@@ -41,6 +42,7 @@ class ConnectionHub:
         self.latest_frames[device_id] = frame_bytes
         if telemetry:
             self.latest_telemetry[device_id] = telemetry
+            update_metrics(telemetry)
 
     def get_edge_frame(self, device_id: str = "edge-device-01") -> bytes | None:
         return self.latest_frames.get(device_id)
@@ -67,6 +69,8 @@ class ConnectionHub:
         if not self.alert_subscribers:
             return
 
+        device_id = alert_payload.get("device_id", "unknown")
+        increment_fall_event(device_id)
         message_str = json.dumps({
             "type": "NEW_FALL_ALERT",
             "data": alert_payload
@@ -82,10 +86,10 @@ class ConnectionHub:
         for client in disconnected:
             self.alert_subscribers.discard(client)
 
-    async def broadcast_telemetry(self, telemetry_payload: dict):
-        if not self.alert_subscribers:
             return
 
+        device_id = alert_payload.get("device_id", "unknown")
+        increment_fall_event(device_id)
         message_str = json.dumps({
             "type": "TELEMETRY_UPDATE",
             "data": telemetry_payload
