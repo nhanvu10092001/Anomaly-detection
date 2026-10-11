@@ -10,8 +10,8 @@ import onnx
 import onnxruntime as ort
 from onnxruntime.quantization import quantize_dynamic, QuantType
 
-from backend.models.architectures.teacher_autoencoder import TeacherAutoEncoder
-from backend.models.architectures.student_autoencoder import StudentAutoEncoder
+from ml_pipeline.models.architectures.teacher_autoencoder import TeacherAutoEncoder
+from ml_pipeline.models.architectures.student_autoencoder import StudentAutoEncoder
 
 class ONNXExportWrapper(torch.nn.Module):
     def __init__(self, model):
@@ -92,8 +92,8 @@ def evaluate_model(model_or_session, x_normal, x_fall, threshold, is_onnx=False,
     }
 
 def run_pipeline(
-    data_path: str = "backend/data/dataset.npz",
-    output_dir: str = "backend/models/checkpoints",
+    data_path: str = "ml_pipeline/data/dataset_le2i_mixed.npz",
+    output_dir: str = "backend/assets/checkpoints",
     teacher_epochs: int = 25,
     distill_epochs: int = 25,
     finetune_epochs: int = 10,
@@ -117,7 +117,7 @@ def run_pipeline(
     x_test_norm = data["x_test_normal"]
     x_test_fall = data["x_test_fall"]
 
-    if "x_val_fall" in data:
+    if "x_val_fall" in data and len(data["x_val_fall"]) > 0:
         x_val_fall = data["x_val_fall"]
     else:
         # Tách 25% fall cho validation threshold tuning

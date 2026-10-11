@@ -18,7 +18,10 @@ class ModelManager:
         self.onnx_session = None
         self.threshold = default_threshold
 
-        self.load_model(default_model)
+        try:
+            self.load_model(default_model)
+        except Exception as e:
+            print(f"⚠️ [ModelManager]: Chưa thể nạp mô hình mặc định '{default_model}': {e}")
 
     def load_model(self, model_key: str):
         if model_key not in self.AVAILABLE_MODELS:

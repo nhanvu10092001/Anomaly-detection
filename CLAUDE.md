@@ -199,13 +199,22 @@ docker compose down
    PYTHONPATH=. backend/.venv/bin/python backend/models/benchmark.py
    ```
 
-4. **Huấn luyện lại Stage 2 trên video thật (UR Fall):**
+4. **Quy trình Huấn luyện Toàn diện 2 Models (Đồng bộ Resolution 320x320):**
+   Thay vì chạy nhiều script rải rác, toàn bộ quy trình training đã được gộp gọn thành 4 file Pipeline theo đúng trình tự tại thư mục `ml_pipeline/`. Hãy chạy bằng python của môi trường ảo:
    ```bash
-   PYTHONPATH=. backend/.venv/bin/python backend/data/download_ur_fall.py          # video + urfall-cam0-falls.csv (nhãn)
-   PYTHONPATH=. backend/.venv/bin/python backend/data/extract_urfall_keypoints.py  # -> backend/data/dataset.npz
-   PYTHONPATH=. backend/.venv/bin/python backend/models/train_model2_pipeline.py   # Teacher -> KD -> Prune -> INT8, tự ghi threshold vào backend/config.yaml
+   # Bước 1: Tải/chuẩn bị dataset COCO-Pose cho Model 1
+   PYTHONPATH=. backend/.venv/bin/python ml_pipeline/01_prepare_dataset_model1.py
+   
+   # Bước 2: Huấn luyện, đánh giá và nén Model 1 (ONNX INT8 ở imgsz=320)
+   PYTHONPATH=. backend/.venv/bin/python ml_pipeline/02_train_model1_pose.py
+   
+   # Bước 3: Tải/trích xuất dữ liệu URFD & Le2i thành dataset 3D cho Model 2
+   PYTHONPATH=. backend/.venv/bin/python ml_pipeline/03_prepare_dataset_model2.py
+   
+   # Bước 4: Huấn luyện Teacher, Distill, Prune, Quantize và tự động cấu hình Model 2
+   PYTHONPATH=. backend/.venv/bin/python ml_pipeline/04_train_model2_anomaly.py
    ```
    Lưu ý (pitfalls):
-   - `preprocess_pipeline.py` chỉ sinh dữ liệu **synthetic** (sin/cos, không nhiễu thật) và ghi đè cùng `dataset.npz`; model train từ đó sẽ báo ngã giả liên tục trên keypoint thật. Chỉ dùng cho smoke test.
-   - Nhãn window (`classify_window`): normal = 100% frame `-1`; fall = ≥10 frame ngã/nằm và có chuyển tiếp; còn lại bị loại. Train/val/test chia **theo video** (window chồng lấn không được rò rỉ giữa các tập).
-   - Threshold chọn theo F0.5 trên val (sàn phân vị 95%); pipeline realtime debounce 3/5 frame liên tiếp vượt ngưỡng mới báo `FALL_DETECTED`.
+   - Toàn bộ pipeline bắt buộc dùng chuẩn `imgsz=320` xuyên suốt từ khâu huấn luyện, trích xuất dữ liệu đến suy luận (để tránh suy luận bị upscale ngầm gây sai lệch Threshold).
+   - `04_train_model2_anomaly.py` sẽ tự động tính toán Threshold (F0.5) và tự động ghi đè đồng bộ vào cả 2 file `backend/config.yaml` và `edge/config.yaml`.
+   - Nhãn window (`classify_window`): normal = 100% frame `-1`; fall = ≥10 frame ngã/nằm và có chuyển tiếp. Train/val/test chia **theo video**.
