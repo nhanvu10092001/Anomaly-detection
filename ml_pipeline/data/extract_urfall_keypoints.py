@@ -152,7 +152,7 @@ def main():
         model_path="backend/assets/checkpoints/yolov8n-pose.pt",
         conf_thresh=0.25,
         device=device,
-        imgsz=640,
+        imgsz=320,
         resolve_asset_path_fn=resolve_asset_path
     )
     preprocessor = PosePreprocessor(window_size=args.window_size)

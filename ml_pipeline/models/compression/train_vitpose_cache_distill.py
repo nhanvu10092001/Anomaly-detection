@@ -16,7 +16,7 @@ def run_cached_distillation_pipeline(
     student_weights: str = "yolov8n-pose.pt",
     epochs: int = 30,
     batch_size: int = 16,
-    img_size: int = 640
+    img_size: int = 320
 ):
     print("==========================================================================")
     print("   GIẢI PHÁP A: KỸ THUẬT TEACHER CACHING & OFFLINE DISTILLATION           ")
@@ -92,7 +92,7 @@ def run_cached_distillation_pipeline(
     print(f" [BƯỚC 2/3] HUẤN LUYỆN STUDENT YOLOV8N-POSE TRÊN TOÀN BỘ 8GB VRAM ({epochs} Epochs)")
     print("-------------------------------------------------------------------------")
 
-    from backend.models.compression.yolo_distillation_loss import enable_yolo_distillation
+    from ml_pipeline.models.compression.yolo_distillation_loss import enable_yolo_distillation
     enable_yolo_distillation(distill_weight=0.5)
 
     student = YOLO(student_weights)
@@ -107,7 +107,7 @@ def run_cached_distillation_pipeline(
         imgsz=img_size,
         device=0 if torch.cuda.is_available() else "cpu",
         workers=4,
-        project="backend/models/runs",
+        project=os.path.abspath("backend/models/runs"),
         name="vitpose_cached_distill",
         exist_ok=True,
         pretrained=True,
@@ -126,7 +126,7 @@ def run_cached_distillation_pipeline(
     print(" [BƯỚC 3/3] XUẤT SANG ONNX INT8 ĐỂ ĐƯA XUỐNG EDGE DEVICE")
     print("-------------------------------------------------------------------------")
 
-    best_pt = "backend/models/runs/vitpose_cached_distill/weights/best.pt"
+    best_pt = os.path.abspath("backend/models/runs/vitpose_cached_distill/weights/best.pt")
     if not os.path.exists(best_pt):
         best_pt = student_weights
 
@@ -139,6 +139,17 @@ def run_cached_distillation_pipeline(
 
     size_pt_mb = os.path.getsize(best_pt) / (1024 * 1024)
     size_int8_mb = os.path.getsize(int8_path) / (1024 * 1024)
+
+    import shutil
+    target_dir = "backend/assets/checkpoints"
+    os.makedirs(target_dir, exist_ok=True)
+    if os.path.exists(best_pt):
+        shutil.copy(best_pt, os.path.join(target_dir, "yolov8n-pose.pt"))
+    if os.path.exists(onnx_path):
+        shutil.copy(onnx_path, os.path.join(target_dir, "yolov8n-pose.onnx"))
+    if os.path.exists(int8_path):
+        shutil.copy(int8_path, os.path.join(target_dir, "yolov8n-pose_int8.onnx"))
+    print(f"✓ Đã đồng bộ checkpoint sang {target_dir}!")
 
     print(f"✓ Đã lượng tử hóa INT8 thành công!")
     print(f"  - Model PyTorch sau Distill: {size_pt_mb:.2f} MB")

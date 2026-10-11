@@ -226,3 +226,4 @@ runs
 *.mp4
 *.jpg
 aiot.db
+datasets/*

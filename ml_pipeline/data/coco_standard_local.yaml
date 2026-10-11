@@ -1,7 +1,7 @@
 # Cấu hình Dataset chuẩn COCO Keypoints chạy cục bộ
-path: /home/si/study/datasets/coco-pose
-train: /home/si/study/datasets/coco-pose/train_subset.txt
-val: /home/si/study/datasets/coco-pose/val_subset.txt
+path: datasets/coco-pose
+train: datasets/coco-pose/train_subset.txt
+val: datasets/coco-pose/val_subset.txt
 
 kpt_shape: [17, 3]
 flip_idx: [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15]

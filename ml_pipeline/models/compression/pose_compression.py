@@ -7,8 +7,8 @@ import onnxruntime as ort
 from onnxruntime.quantization import quantize_dynamic, QuantType
 
 def optimize_pose_models(
-    checkpoints_dir: str = "backend/models/checkpoints",
-    image_size: int = 640
+    checkpoints_dir: str = "backend/assets/checkpoints",
+    image_size: int = 320
 ):
     print("=== STAGE 1: NÉN & TỐI ƯU HÓA POSE ESTIMATOR (TEACHER VS STUDENT) ===")
     os.makedirs(checkpoints_dir, exist_ok=True)
