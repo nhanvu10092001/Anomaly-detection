@@ -41,13 +41,17 @@ pose_conf_thresh: 0.35
 pose_imgsz: 320
 pose_device: cpu
 
-default_anomaly_model: pruned_student
+default_anomaly_model: supervised_classifier
 anomaly_models:
+  supervised_classifier:
+    name: Supervised 1D-CNN Classifier INT8 (ONNX Runtime)
+    path: backend/assets/checkpoints/supervised_classifier_int8.onnx
+    size_str: 94.7 KB
+    threshold: 0.336667
   pruned_student:
     name: Pruned Student INT8 (ONNX Runtime)
     path: backend/assets/checkpoints/pruned_student_int8.onnx
     size_str: 43 KB
-    threshold: 0.134515
-
+    threshold: 0.096441
 adl_clips: [adl-01-cam0.mp4, adl-02-cam0.mp4, adl-03-cam0.mp4, adl-04-cam0.mp4]
 fall_clips: [fall-01-cam0.mp4, fall-02-cam0.mp4, fall-03-cam0.mp4, fall-04-cam0.mp4, fall-06-cam0.mp4]

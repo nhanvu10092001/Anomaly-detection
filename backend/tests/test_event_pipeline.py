@@ -3,8 +3,8 @@ import time
 from fastapi.testclient import TestClient
 from backend.app.main import app
 from backend.app.db.session import init_db
-from backend.app.workers.kafka_consumer import kafka_worker
-from backend.app.core.ws_hub import ws_hub
+from backend.app.infrastructure import kafka_worker
+from backend.app.infrastructure.ws_hub import ws_hub
 
 from httpx import AsyncClient, ASGITransport
 

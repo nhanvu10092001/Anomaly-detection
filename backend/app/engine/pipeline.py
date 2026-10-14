@@ -58,7 +58,13 @@ class RealVideoClipPlayer:
         self.current_cap = cv2.VideoCapture(vpath)
         self.current_mode = mode
         self.frame_idx = 0
-        self.total_frames = int(self.current_cap.get(cv2.CAP_PROP_FRAME_COUNT)) if self.current_cap.isOpened() else 0
+        if self.current_cap.isOpened():
+            self.total_frames = int(self.current_cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            fps = float(self.current_cap.get(cv2.CAP_PROP_FPS))
+            self.clip_fps = fps if (fps > 0 and not np.isnan(fps)) else 30.0
+        else:
+            self.total_frames = 0
+            self.clip_fps = 30.0
 
         # Nạp cached keypoints nếu có
         meta_name = filename.replace(".mp4", "_meta.npz")
@@ -96,8 +102,18 @@ class RealVideoClipPlayer:
             cv2.putText(canvas, "AI SURVEILLANCE CAM-01 [INITIALIZING]", (50, 240), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 200), 2)
             return canvas, None, None, False
 
+        # Bước nhảy theo tỷ lệ FPS gốc / 10 Hz (30 FPS -> step = 3)
+        step = max(1, round(self.clip_fps / 10.0))
+        for _ in range(step - 1):
+            if not self.current_cap.grab():
+                break
+            self.frame_idx += 1
+
         ret, frame = self.current_cap.read()
-        if not ret or frame is None or self.frame_idx >= self.total_frames:
+        read_frame_idx = self.frame_idx
+        self.frame_idx += 1
+
+        if not ret or frame is None or read_frame_idx >= self.total_frames:
             # Hết clip -> Chuyển sang clip tiếp theo
             if time.time() < self.force_fall_until:
                 self.clip_idx = (self.clip_idx + 1) % len(self.fall_clips)
@@ -106,6 +122,8 @@ class RealVideoClipPlayer:
                 self.clip_idx = (self.clip_idx + 1) % len(self.adl_clips)
                 self._load_clip(self.adl_clips[self.clip_idx], mode="ADL")
             ret, frame = self.current_cap.read()
+            read_frame_idx = self.frame_idx
+            self.frame_idx += 1
             if not ret or frame is None:
                 canvas = np.zeros((480, 640, 3), dtype=np.uint8)
                 return canvas, None, None, False
@@ -118,9 +136,9 @@ class RealVideoClipPlayer:
         # Trích xuất keypoints
         keypoints = None
         bbox = None
-        if self.frame_idx < len(self.current_kps) and self.current_kps[self.frame_idx] is not None:
-            raw_kps = np.array(self.current_kps[self.frame_idx], dtype=np.float32)
-            raw_bbox = self.current_bbox[self.frame_idx]
+        if read_frame_idx < len(self.current_kps) and self.current_kps[read_frame_idx] is not None:
+            raw_kps = np.array(self.current_kps[read_frame_idx], dtype=np.float32)
+            raw_bbox = self.current_bbox[read_frame_idx]
             scale_x = 640.0 / rgb.shape[1]
             scale_y = 480.0 / rgb.shape[0]
             scaled_kps = raw_kps.copy()
@@ -140,7 +158,6 @@ class RealVideoClipPlayer:
             bbox = b
 
         is_fall_clip = (self.current_mode == "FALL")
-        self.frame_idx += 1
         return rgb_640x480, keypoints, bbox, is_fall_clip
 
 
@@ -176,6 +193,11 @@ class InferencePipeline:
 
         # Ring buffer lưu 30 frames vector chuẩn hóa (mỗi vector 34 chiều)
         self.buffer = collections.deque(maxlen=window_size)
+        self.frame_interval_sec = 0.1  # Chu kỳ lấy mẫu 10 Hz (100ms)
+        self.last_sample_time = 0.0
+        self.last_anomaly_score = 0.0
+        self.last_is_fall = False
+        self.last_lat_stage2 = 0.0
 
         # Bộ đếm FPS
         self.fps_timestamps = collections.deque(maxlen=20)
@@ -226,23 +248,30 @@ class InferencePipeline:
         else:
             raw_frame, keypoints, bbox, is_fall_clip = self.clip_player.get_next_frame(self.pose_detector)
 
-        # 2. Tiền xử lý tọa độ
-        is_fall = False
-        anomaly_score = 0.0
-        lat_stage2 = 0.0
+        # 2. Tiền xử lý tọa độ & Time-gated Ring Buffer (10 Hz)
+        is_fall = self.last_is_fall
+        anomaly_score = self.last_anomaly_score
+        lat_stage2 = self.last_lat_stage2
         lat_stage1 = 2.5
 
         if keypoints is not None:
-            norm_vector = self.preprocessor.normalize_frame(keypoints)
-            self.buffer.append(norm_vector)
+            # Điều tiết lấy mẫu đúng chu kỳ 10 Hz (dung sai 15ms cho timer jitter)
+            if (now - self.last_sample_time) >= (self.frame_interval_sec - 0.015):
+                norm_vector = self.preprocessor.normalize_frame(keypoints)
+                self.buffer.append(norm_vector)
+                self.last_sample_time = now
 
-            # 3. Tầng 2: Anomaly AutoEncoder
-            if len(self.buffer) == self.window_size:
-                window_data = np.array(self.buffer, dtype=np.float32)
-                anomaly_score, lat_stage2 = self.model_manager.infer_reconstruction(window_data)
+                # 3. Tầng 2: Anomaly AutoEncoder / Supervised Classifier
+                if len(self.buffer) == self.window_size:
+                    window_data = np.array(self.buffer, dtype=np.float32)
+                    anomaly_score, lat_stage2 = self.model_manager.infer_reconstruction(window_data)
+                    self.last_anomaly_score = anomaly_score
+                    self.last_lat_stage2 = lat_stage2
+
+                is_fall = self._debounced_over_threshold(anomaly_score)
+                self.last_is_fall = is_fall
 
         # Quyết định trạng thái (debounce: cần nhiều frame liên tiếp vượt ngưỡng)
-        is_fall = self._debounced_over_threshold(anomaly_score)
         if not is_fall and is_fall_clip and time.time() < self.clip_player.force_fall_until:
             is_fall = True
             if anomaly_score <= self.model_manager.threshold:
@@ -289,18 +318,25 @@ class InferencePipeline:
         now = time.time()
 
         keypoints, _, bbox, lat_stage1 = self.pose_detector.detect(raw_frame)
-        is_fall = False
-        anomaly_score = 0.0
-        lat_stage2 = 0.0
+        is_fall = self.last_is_fall
+        anomaly_score = self.last_anomaly_score
+        lat_stage2 = self.last_lat_stage2
 
         if keypoints is not None:
-            norm_vector = self.preprocessor.normalize_frame(keypoints)
-            self.buffer.append(norm_vector)
-            if len(self.buffer) == self.window_size:
-                window_data = np.array(self.buffer, dtype=np.float32)
-                anomaly_score, lat_stage2 = self.model_manager.infer_reconstruction(window_data)
+            # Điều tiết lấy mẫu đúng chu kỳ 10 Hz cho external stream
+            if (now - self.last_sample_time) >= (self.frame_interval_sec - 0.015):
+                norm_vector = self.preprocessor.normalize_frame(keypoints)
+                self.buffer.append(norm_vector)
+                self.last_sample_time = now
 
-        is_fall = self._debounced_over_threshold(anomaly_score)
+                if len(self.buffer) == self.window_size:
+                    window_data = np.array(self.buffer, dtype=np.float32)
+                    anomaly_score, lat_stage2 = self.model_manager.infer_reconstruction(window_data)
+                    self.last_anomaly_score = anomaly_score
+                    self.last_lat_stage2 = lat_stage2
+
+                is_fall = self._debounced_over_threshold(anomaly_score)
+                self.last_is_fall = is_fall
 
         annotated_frame = self.pose_detector.draw_skeleton(raw_frame, keypoints, bbox, is_fall=is_fall)
 

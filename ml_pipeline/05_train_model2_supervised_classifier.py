@@ -188,12 +188,32 @@ def run_supervised_pipeline(data_path="ml_pipeline/data/dataset_le2i_mixed.npz",
     size_str: {os.path.getsize(int8_path)/1024:.1f} KB
     threshold: {best_th:.6f}
 """
-    if "supervised_classifier:" not in content:
+    if "supervised_classifier:" in content:
+        content = re.sub(
+            r'  supervised_classifier:\n(?:    .*\n)*',
+            new_model_block,
+            content
+        )
+    else:
         content = re.sub(r'(anomaly_models:\n)', r'\1' + new_model_block, content)
-        content = re.sub(r'default_anomaly_model:.*', r'default_anomaly_model: supervised_classifier', content)
-        with open(cfg_path, "w", encoding="utf-8") as f:
-            f.write(content)
-        print("✓ Đã cấu hình Supervised Classifier làm model mặc định trong backend/config.yaml")
+    content = re.sub(r'default_anomaly_model:.*', r'default_anomaly_model: supervised_classifier', content)
+    with open(cfg_path, "w", encoding="utf-8") as f:
+        f.write(content)
+    print("✓ Đã cấu hình Supervised Classifier làm model mặc định trong backend/config.yaml")
+
+    # Đồng bộ sang edge/config.yaml
+    edge_cfg = "edge/config.yaml"
+    if os.path.exists(edge_cfg):
+        with open(edge_cfg, "r", encoding="utf-8") as f:
+            edge_content = f.read()
+        match = re.search(r"anomaly_models:\n(?:  .*(?:\n|$))*", content)
+        if match:
+            anomaly_block = match.group(0)
+            edge_content = re.sub(r"anomaly_models:\n(?:  .*(?:\n|$))*", anomaly_block, edge_content)
+            edge_content = re.sub(r"default_anomaly_model:.*", r"default_anomaly_model: supervised_classifier", edge_content)
+            with open(edge_cfg, "w", encoding="utf-8") as f:
+                f.write(edge_content)
+            print("✓ Đã đồng bộ tự động Threshold sang edge/config.yaml!")
 
 if __name__ == "__main__":
     run_supervised_pipeline()

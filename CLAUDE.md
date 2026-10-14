@@ -199,8 +199,8 @@ docker compose down
    PYTHONPATH=. backend/.venv/bin/python backend/models/benchmark.py
    ```
 
-4. **Quy trình Huấn luyện Toàn diện 2 Models (Đồng bộ Resolution 320x320):**
-   Thay vì chạy nhiều script rải rác, toàn bộ quy trình training đã được gộp gọn thành 4 file Pipeline theo đúng trình tự tại thư mục `ml_pipeline/`. Hãy chạy bằng python của môi trường ảo:
+4. **Quy trình Huấn luyện Toàn diện 2 Models (Đồng bộ Resolution 320x320 & 10 Hz Sampling):**
+   Thay vì chạy nhiều script rải rác, toàn bộ quy trình training đã được gộp gọn thành các file Pipeline theo đúng trình tự tại thư mục `ml_pipeline/`. Hãy chạy bằng python của môi trường ảo:
    ```bash
    # Bước 1: Tải/chuẩn bị dataset COCO-Pose cho Model 1
    PYTHONPATH=. backend/.venv/bin/python ml_pipeline/01_prepare_dataset_model1.py
@@ -208,13 +208,21 @@ docker compose down
    # Bước 2: Huấn luyện, đánh giá và nén Model 1 (ONNX INT8 ở imgsz=320)
    PYTHONPATH=. backend/.venv/bin/python ml_pipeline/02_train_model1_pose.py
    
-   # Bước 3: Tải/trích xuất dữ liệu URFD & Le2i thành dataset 3D cho Model 2
+   # Bước 3: Tải/trích xuất dữ liệu URFD & Le2i thành dataset 3D cho Model 2 (Lấy mẫu chuẩn 10 Hz, cửa sổ 30 frames = 3.0s)
    PYTHONPATH=. backend/.venv/bin/python ml_pipeline/03_prepare_dataset_model2.py
    
-   # Bước 4: Huấn luyện Teacher, Distill, Prune, Quantize và tự động cấu hình Model 2
+   # (Tùy chọn) Kiểm tra trực quan hóa nhãn dataset thành video MP4 stick-figure 10 FPS
+   PYTHONPATH=. backend/.venv/bin/python ml_pipeline/visualize_dataset.py
+   
+   # Bước 4: Huấn luyện Teacher Bi-GRU, Distill, Prune, Quantize Model 2 Anomaly AutoEncoder
    PYTHONPATH=. backend/.venv/bin/python ml_pipeline/04_train_model2_anomaly.py
+   
+   # Bước 5 (Khuyên dùng): Huấn luyện Supervised 1D-CNN Binary Classifier (Accuracy 97.8%, F1 94.6%, INT8 94.7 KB)
+   PYTHONPATH=. backend/.venv/bin/python ml_pipeline/05_train_model2_supervised_classifier.py
    ```
    Lưu ý (pitfalls):
+   - **Tần số lấy mẫu 10 Hz & Cửa sổ 3.0s:** Model 2 nhận tensor $[1, 30, 34]$ tương đương chính xác 3.0 giây chuyển động thực tế (10 frames/giây = 1 frame mỗi 100ms), bao quát đầy đủ 3 pha: mất thăng bằng $\rightarrow$ tiếp đất $\rightarrow$ nằm yên.
+   - **Time-gated Ring Buffer:** Camera hiển thị trên WebSocket mượt mà ở 30-60 FPS, nhưng pipeline chỉ nạp keypoints vào buffer sau mỗi $\Delta t \ge 100\text{ms}$ để không bị co cụm cửa sổ thời gian. Trình phát clip giả lập `RealVideoClipPlayer` tự động nhảy `step = max(1, round(fps / 10.0))` frames để phát đúng tốc độ thực 1x.
    - Toàn bộ pipeline bắt buộc dùng chuẩn `imgsz=320` xuyên suốt từ khâu huấn luyện, trích xuất dữ liệu đến suy luận (để tránh suy luận bị upscale ngầm gây sai lệch Threshold).
-   - `04_train_model2_anomaly.py` sẽ tự động tính toán Threshold (F0.5) và tự động ghi đè đồng bộ vào cả 2 file `backend/config.yaml` và `edge/config.yaml`.
-   - Nhãn window (`classify_window`): normal = 100% frame `-1`; fall = ≥10 frame ngã/nằm và có chuyển tiếp. Train/val/test chia **theo video**.
+   - Cả `04_train_model2_anomaly.py` và `05_train_model2_supervised_classifier.py` đều tự động tính toán Threshold tối ưu và tự động ghi đè đồng bộ vào cả 2 file `backend/config.yaml` và `edge/config.yaml`.
+   - Nhãn window (`classify_window`): normal = 100% frame `-1`; fall = ≥4 frame ngã/nằm đối với Le2i hoặc ≥10 frame đối với URFD và có chuyển tiếp. Train/val/test chia **theo video**.
