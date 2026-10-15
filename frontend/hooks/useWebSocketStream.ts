@@ -14,6 +14,7 @@ export interface TrackedPersonTelemetry {
 export interface TelemetryData {
   timestamp: number;
   device_id?: string;
+  camera_connected?: boolean;
   status: 'NORMAL' | 'FALL_DETECTED';
   anomaly_score: number;
   threshold: number;
@@ -86,7 +87,6 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
   const [latestAlert, setLatestAlert] = useState<FallAlert | null>(null);
   const [availableModels, setAvailableModels] = useState<Record<string, ModelInfo>>(DEFAULT_MODELS);
   const [isSwitchingModel, setIsSwitchingModel] = useState<boolean>(false);
-  const [isSimulatingFall, setIsSimulatingFall] = useState<boolean>(false);
   const [backendUrl] = useState<string>(() => resolveInitialBackendUrl(initialBackendUrl));
   const [reconnectToken, setReconnectToken] = useState<number>(0);
 
@@ -120,7 +120,7 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
     };
   }, [backendUrl, reconnectToken]);
 
-  // Luồng 1: Nhận Raw Frame JPEG trực tiếp từ Edge qua /ws/video (không dùng webcam trình duyệt)
+  // Luồng 1: Nhận Raw Frame JPEG trực tiếp từ camera thực tế trên Edge qua /ws/video
   useEffect(() => {
     let active = true;
     let wsVideo: WebSocket | null = null;
@@ -141,12 +141,13 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
 
       wsVideo.onmessage = (event) => {
         if (!active) return;
-        if (event.data instanceof Blob) {
+        if (event.data instanceof Blob && event.data.size > 0) {
           const url = URL.createObjectURL(event.data);
           const old = lastUrl;
           lastUrl = url;
           setFrameUrl(url);
           setCameraState('live');
+          setCameraError(null);
           if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
         }
       };
@@ -159,7 +160,7 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
 
       wsVideo.onerror = () => {
         if (active) {
-          setCameraError('Đang chờ kết nối luồng video từ thiết bị Edge...');
+          setCameraError('Đang chờ kết nối luồng video từ thiết bị biên...');
         }
         wsVideo?.close();
       };
@@ -178,7 +179,7 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
     };
   }, [wsBase, reconnectToken]);
 
-  // Luồng 2: Nhận Telemetry (kèm tọa độ 17 keypoints để vẽ trên Canvas) và Cảnh báo ngã qua /ws/telemetry
+  // Luồng 2: Nhận Telemetry (kèm tọa độ 17 keypoints) và Cảnh báo ngã qua /ws/telemetry
   useEffect(() => {
     let active = true;
     let wsTel: WebSocket | null = null;
@@ -205,6 +206,10 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
 
           const data: TelemetryData = parsed;
           setTelemetry(data);
+          if (data.camera_connected === false) {
+            setCameraState('error');
+            setCameraError('Thiết bị biên chưa nhận được tín hiệu từ camera vật lý (/dev/video0)');
+          }
           if (data.available_models) {
             setAvailableModels(data.available_models);
           }
@@ -236,21 +241,6 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
   }, [wsBase, reconnectToken]);
 
   const retryCamera = useCallback(() => setReconnectToken((n) => n + 1), []);
-
-  const triggerFallSimulation = useCallback(async (durationSec: number = 4.0) => {
-    setIsSimulatingFall(true);
-    try {
-      await fetch(`${backendUrl}/api/simulate-fall`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ duration_sec: durationSec })
-      });
-    } catch (err) {
-      console.error('Lỗi kích hoạt mô phỏng té ngã:', err);
-    } finally {
-      setTimeout(() => setIsSimulatingFall(false), 1200);
-    }
-  }, [backendUrl]);
 
   const switchModel = useCallback(async (modelKey: string) => {
     setIsSwitchingModel(true);
@@ -290,10 +280,8 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
     latestAlert,
     availableModels,
     isSwitchingModel,
-    isSimulatingFall,
     backendUrl,
     retryCamera,
-    triggerFallSimulation,
     switchModel,
     acknowledgeAlert
   };

@@ -25,8 +25,6 @@ class EdgeSettings(BaseModel):
     TELEMETRY_KAFKA_INTERVAL_SEC: float = 5.0
     ALERT_COOLDOWN_SEC: float
     RECONNECT_DELAY_SEC: float
-    SIMULATE_FALL_TRIGGER_FILE: str
-    SIMULATE_FALL_DURATION_SEC: float
 
     ENABLE_AUDIO_ALARM: bool
     ALARM_COOLDOWN_SEC: float
@@ -36,7 +34,7 @@ class EdgeSettings(BaseModel):
     # ---- Inference ----
     SLIDING_WINDOW_SIZE: int
     NUM_KEYPOINTS: int
-    VIDEO_SOURCE: str | None = None
+    VIDEO_SOURCE: int | str = 0
     DEBOUNCE_WINDOW: int
     DEBOUNCE_MIN: int
 
@@ -55,9 +53,6 @@ class EdgeSettings(BaseModel):
 
     DEFAULT_ANOMALY_MODEL: str
     ANOMALY_MODELS: dict[str, dict]
-
-    ADL_CLIPS: list[str]
-    FALL_CLIPS: list[str]
 
     @property
     def ANOMALY_THRESHOLD(self) -> float:

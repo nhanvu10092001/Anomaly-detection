@@ -111,8 +111,6 @@ class EdgeAgent:
         alert_cooldown_sec: float,
         frame_interval_sec: float,
         telemetry_kafka_interval_sec: float,
-        simulate_fall_trigger_file: str,
-        simulate_fall_duration_sec: float,
     ):
         self.device_id = device_id
         self.pipeline = pipeline
@@ -130,8 +128,6 @@ class EdgeAgent:
         self.alert_cooldown_sec = alert_cooldown_sec
         self.frame_interval_sec = frame_interval_sec
         self.telemetry_kafka_interval_sec = telemetry_kafka_interval_sec
-        self.simulate_fall_trigger_file = simulate_fall_trigger_file
-        self.simulate_fall_duration_sec = simulate_fall_duration_sec
 
         self.last_alert_time = 0.0
         self.last_telemetry_kafka_time = 0.0
@@ -140,11 +136,7 @@ class EdgeAgent:
     def handle_command(self, cmd_data: dict):
         """Xử lý lệnh điều khiển nhận từ Backend (qua WebSocket hoặc Kafka)."""
         cmd = cmd_data.get("command")
-        if cmd in ("TRIGGER_FALL", "SIMULATE_FALL"):
-            dur = float(cmd_data.get("duration_sec") or cmd_data.get("duration") or 3.0)
-            self.pipeline.trigger_fall_simulation(dur)
-            print(f"⚡ [Edge Command] Kích hoạt mô phỏng té ngã trong {dur}s!")
-        elif cmd == "SWITCH_MODEL":
+        if cmd == "SWITCH_MODEL":
             model_key = cmd_data.get("model") or cmd_data.get("model_key")
             if model_key:
                 try:
@@ -241,20 +233,13 @@ class EdgeAgent:
         print("==================================================")
 
         self.start_command_listener()
-        print("-> Bắt đầu vòng lặp suy luận AIoT 3 tầng tại thiết bị biên (10.0 Hz Monotonic Pacing)...")
+        print("-> Bắt đầu vòng lặp suy luận AIoT 3 tầng từ camera thực tế (10.0 Hz Monotonic Pacing)...")
 
         try:
             while True:
                 t_loop_start = time.perf_counter()
 
-                if os.path.exists(self.simulate_fall_trigger_file):
-                    try:
-                        os.remove(self.simulate_fall_trigger_file)
-                    except Exception:
-                        pass
-                    self.pipeline.trigger_fall_simulation(self.simulate_fall_duration_sec)
-
-                # Thu thập & xử lý ảnh 100% tại thiết bị Edge
+                # Thu thập & xử lý ảnh 100% tại thiết bị Edge từ camera thực tế
                 jpeg_bytes, telemetry = self.pipeline.process_frame()
                 telemetry["device_id"] = self.device_id
 
@@ -334,8 +319,6 @@ def create_edge_agent() -> EdgeAgent:
         alert_cooldown_sec=settings.ALERT_COOLDOWN_SEC,
         frame_interval_sec=settings.FRAME_INTERVAL_SEC,
         telemetry_kafka_interval_sec=settings.TELEMETRY_KAFKA_INTERVAL_SEC,
-        simulate_fall_trigger_file=settings.SIMULATE_FALL_TRIGGER_FILE,
-        simulate_fall_duration_sec=settings.SIMULATE_FALL_DURATION_SEC,
     )
 
 

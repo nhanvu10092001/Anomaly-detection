@@ -22,6 +22,8 @@ services:
     command: python edge_agent.py
     environment:
       - PYTHONUNBUFFERED=1
+    devices:
+      - /dev/video0:/dev/video0
     volumes:
       - ./edge:/app
     deploy:

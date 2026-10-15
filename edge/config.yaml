@@ -13,8 +13,6 @@ frame_interval_sec: 0.1          # 10 FPS (chu kỳ lấy mẫu 10 Hz và relay 
 telemetry_kafka_interval_sec: 5.0 # Chu kỳ bắn Heartbeat Telemetry vào Kafka (5s/lần hoặc khi đổi trạng thái)
 alert_cooldown_sec: 3.0
 reconnect_delay_sec: 3.0
-simulate_fall_trigger_file: /tmp/simulate_fall
-simulate_fall_duration_sec: 3.0
 
 enable_audio_alarm: true
 alarm_cooldown_sec: 3.0
@@ -24,7 +22,7 @@ buzzer_gpio_pin: null
 # ---- AI Inference Engine (3-Stage Multi-Person Pipeline) ----
 sliding_window_size: 30
 num_keypoints: 17
-video_source: null
+video_source: 0                  # Thiết bị camera thực tế (/dev/video0 hoặc đường dẫn RTSP/HTTP stream)
 
 debounce_window: 5
 debounce_min: 3
@@ -58,6 +56,3 @@ anomaly_models:
     path: assets/checkpoints/pruned_student_int8.onnx
     size_str: 43 KB
     threshold: 0.066803
-
-adl_clips: [adl-01-cam0.mp4, adl-02-cam0.mp4, adl-03-cam0.mp4, adl-04-cam0.mp4]
-fall_clips: [fall-01-cam0.mp4, fall-02-cam0.mp4, fall-03-cam0.mp4, fall-04-cam0.mp4, fall-06-cam0.mp4]

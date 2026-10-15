@@ -15,10 +15,6 @@ class SwitchModelRequest(BaseModel):
     model_key: str
 
 
-class SimulateFallRequest(BaseModel):
-    duration_sec: float = 3.0
-
-
 def _publish_kafka_command(payload: dict):
     kafka_command_producer.publish(payload)
 
@@ -57,18 +53,6 @@ async def switch_model(req: SwitchModelRequest):
     await ws_hub.send_command_to_edge(cmd)
     _publish_kafka_command(cmd)
     return {"success": True, "requested_model": req.model_key}
-
-
-@router.post("/api/simulate-fall")
-async def simulate_fall(req: SimulateFallRequest):
-    """Kích hoạt kịch bản té ngã giả lập trên thiết bị Edge."""
-    cmd = {"command": "TRIGGER_FALL", "duration_sec": req.duration_sec}
-    await ws_hub.send_command_to_edge(cmd)
-    _publish_kafka_command(cmd)
-    return {
-        "success": True,
-        "message": f"Đã gửi lệnh mô phỏng té ngã ({req.duration_sec}s) xuống thiết bị Edge",
-    }
 
 
 @router.websocket("/ws/edge-feed/{device_id}")
@@ -155,7 +139,7 @@ async def websocket_telemetry_endpoint(websocket: WebSocket, device_id: str | No
             while True:
                 data = await websocket.receive_json()
                 command = data.get("command")
-                if command in ("SWITCH_MODEL", "SIMULATE_FALL", "TRIGGER_FALL"):
+                if command == "SWITCH_MODEL":
                     await ws_hub.send_command_to_edge(data, device_id=device_id)
                     _publish_kafka_command(data)
         except Exception:

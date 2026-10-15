@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Video, RefreshCw, Eye, EyeOff, Play } from 'lucide-react';
+import { Video, RefreshCw, Eye, EyeOff } from 'lucide-react';
 import { CameraState, TelemetryData } from '@/hooks/useWebSocketStream';
 
 const SKELETON_PAIRS: [number, number][] = [
@@ -27,9 +27,7 @@ interface VideoPlayerProps {
   cameraState: CameraState;
   cameraError: string | null;
   fps?: number;
-  isSimulatingFall?: boolean;
   onRetryCamera: () => void;
-  onSimulateFall?: () => void;
 }
 
 export default function VideoPlayer({
@@ -40,17 +38,15 @@ export default function VideoPlayer({
   cameraState,
   cameraError,
   fps,
-  isSimulatingFall = false,
-  onRetryCamera,
-  onSimulateFall
+  onRetryCamera
 }: VideoPlayerProps) {
   const isFall = status === 'FALL_DETECTED';
   const [currentTime, setCurrentTime] = useState<string>('');
   const [showSkeleton, setShowSkeleton] = useState<boolean>(true);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const isLive = cameraState === 'live' && isConnected;
+  const isLive = cameraState === 'live' && isConnected && telemetry?.camera_connected !== false;
   const deviceId = telemetry?.device_id || 'edge-cam-01';
-  const stage0Idle = telemetry?.stage0_person_present === false;
+  const stage0Idle = telemetry?.stage0_person_present === false && telemetry?.camera_connected !== false;
 
   useEffect(() => {
     const updateTime = () =>
@@ -171,8 +167,8 @@ export default function VideoPlayer({
   }, [telemetry, showSkeleton, frameUrl]);
 
   let placeholder = 'Đang kết nối luồng video từ thiết bị biên...';
-  if (cameraState === 'error') placeholder = 'Mất tín hiệu video từ thiết bị biên';
-  else if (isConnected && !frameUrl) placeholder = 'Đã kết nối. Đang chờ khung hình đầu tiên...';
+  if (cameraState === 'error') placeholder = 'Chưa nhận được tín hiệu video từ camera thực tế';
+  else if (isConnected && !frameUrl) placeholder = 'Đã kết nối. Đang chờ khung hình từ camera...';
 
   return (
     <div
@@ -195,7 +191,7 @@ export default function VideoPlayer({
           <span className="text-zinc-700">|</span>
 
           <span className="text-xs text-zinc-400 font-mono tabular-nums">
-            {isLive ? 'LIVE · 640×480' : 'ĐANG KẾT NỐI'}
+            {isLive ? 'LIVE · 640×480' : 'CHỜ TÍN HIỆU CAMERA'}
           </span>
 
           {isLive && stage0Idle && (
@@ -212,19 +208,6 @@ export default function VideoPlayer({
         </div>
 
         <div className="flex items-center gap-2">
-          {onSimulateFall && (
-            <button
-              type="button"
-              onClick={onSimulateFall}
-              disabled={isSimulatingFall}
-              title="Gửi lệnh giả lập tình huống té ngã xuống thiết bị Edge"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <Play className="w-3 h-3 text-red-400 fill-red-400" />
-              <span>{isSimulatingFall ? 'Đang kích hoạt...' : 'Test giả lập ngã'}</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() => setShowSkeleton((s) => !s)}

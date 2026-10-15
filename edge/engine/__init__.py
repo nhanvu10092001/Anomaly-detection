@@ -12,7 +12,7 @@ from .pose_detector import PoseDetector
 from .person_gate import PersonPresenceGate
 from .tracker import PersonTracker
 from .model_manager import ModelManager
-from .pipeline import RealVideoClipPlayer, InferencePipeline
+from .pipeline import InferencePipeline
 
 
 def build_edge_pipeline() -> InferencePipeline:
@@ -42,15 +42,10 @@ def build_edge_pipeline() -> InferencePipeline:
         resolve_asset_path_fn=resolve_asset_path,
     )
     preprocessor = PosePreprocessor(window_size=settings.SLIDING_WINDOW_SIZE)
-    clip_player = RealVideoClipPlayer(
-        adl_clips=settings.ADL_CLIPS,
-        fall_clips=settings.FALL_CLIPS,
-    )
     return InferencePipeline(
         preprocessor=preprocessor,
         pose_detector=pose_detector,
         model_manager=model_manager,
-        clip_player=clip_player,
         window_size=settings.SLIDING_WINDOW_SIZE,
         debounce_window=settings.DEBOUNCE_WINDOW,
         debounce_min=settings.DEBOUNCE_MIN,
@@ -67,7 +62,6 @@ __all__ = [
     "PersonPresenceGate",
     "PersonTracker",
     "ModelManager",
-    "RealVideoClipPlayer",
     "InferencePipeline",
     "build_edge_pipeline",
 ]

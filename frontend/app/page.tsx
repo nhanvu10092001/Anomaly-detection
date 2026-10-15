@@ -18,11 +18,9 @@ export default function Home() {
     cameraState,
     cameraError,
     retryCamera,
-    triggerFallSimulation,
     switchModel,
     availableModels,
     isSwitchingModel,
-    isSimulatingFall,
     alerts,
     latestAlert,
     acknowledgeAlert,
@@ -109,9 +107,7 @@ export default function Home() {
               cameraState={cameraState}
               cameraError={cameraError}
               fps={telemetry?.fps}
-              isSimulatingFall={isSimulatingFall}
               onRetryCamera={retryCamera}
-              onSimulateFall={() => triggerFallSimulation(4.0)}
             />
 
             <TelemetryChart

@@ -42,112 +42,6 @@ class PersonTrackState:
         return sum(self.recent_over) >= self.debounce_min
 
 
-class RealVideoClipPlayer:
-    """
-    Trình phát video camera giám sát từ bộ dữ liệu UR Fall Dataset (nằm trong edge/data/ur_fall_dataset).
-    """
-
-    def __init__(self, adl_clips: list[str], fall_clips: list[str]):
-        edge_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-        possible_dirs = [
-            os.path.join(edge_root, "data"),
-            "/app/edge/data",
-            "edge/data",
-        ]
-        self.data_dir = os.path.join(edge_root, "data")
-        for d in possible_dirs:
-            if os.path.exists(os.path.join(d, "ur_fall_dataset")):
-                self.data_dir = d
-                break
-
-        self.video_dir = os.path.join(self.data_dir, "ur_fall_dataset")
-        self.adl_clips = adl_clips
-        self.fall_clips = fall_clips
-
-        self.current_mode = "ADL"
-        self.clip_idx = 0
-        self.frame_idx = 0
-        self.current_cap = None
-        self.total_frames = 0
-        self.clip_fps = 30.0
-        self.force_fall_until = 0.0
-        self.clip_just_switched = False
-
-        if self.adl_clips and os.path.exists(os.path.join(self.video_dir, self.adl_clips[0])):
-            self._load_clip(self.adl_clips[0], mode="ADL")
-
-    def _load_clip(self, filename: str, mode: str = "ADL"):
-        if self.current_cap:
-            self.current_cap.release()
-
-        vpath = os.path.join(self.video_dir, filename)
-        self.current_cap = cv2.VideoCapture(vpath)
-        self.current_mode = mode
-        self.frame_idx = 0
-        self.clip_just_switched = True
-        if self.current_cap.isOpened():
-            self.total_frames = int(self.current_cap.get(cv2.CAP_PROP_FRAME_COUNT))
-            fps = float(self.current_cap.get(cv2.CAP_PROP_FPS))
-            self.clip_fps = fps if (fps > 0 and not np.isnan(fps)) else 30.0
-        else:
-            self.total_frames = 0
-            self.clip_fps = 30.0
-
-    def trigger_fall(self, duration_sec: float = 4.0):
-        """Chuyển camera sang kịch bản té ngã thực tế ngay lập tức."""
-        self.force_fall_until = time.time() + duration_sec
-        fall_clip = self.fall_clips[int(time.time()) % len(self.fall_clips)]
-        self._load_clip(fall_clip, mode="FALL")
-        print(f"-> [Edge Camera] Chuyển kênh video sang kịch bản ngã thực tế: {fall_clip}")
-
-    def get_next_frame(self) -> tuple[np.ndarray, bool]:
-        """Lấy frame camera tiếp theo (640x480) ở tần số thực 10 Hz."""
-        if time.time() < self.force_fall_until and self.current_mode != "FALL":
-            fall_clip = self.fall_clips[int(time.time()) % len(self.fall_clips)]
-            self._load_clip(fall_clip, mode="FALL")
-
-        if not self.current_cap or not self.current_cap.isOpened():
-            canvas = np.zeros((480, 640, 3), dtype=np.uint8)
-            cv2.putText(
-                canvas,
-                "AI SURVEILLANCE CAM-01 [INITIALIZING]",
-                (50, 240),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.7,
-                (0, 255, 200),
-                2,
-            )
-            return canvas, False
-
-        step = max(1, round(self.clip_fps / 10.0))
-        for _ in range(step - 1):
-            if not self.current_cap.grab():
-                break
-            self.frame_idx += 1
-
-        ret, frame = self.current_cap.read()
-        read_frame_idx = self.frame_idx
-        self.frame_idx += 1
-
-        if not ret or frame is None or read_frame_idx >= self.total_frames:
-            if time.time() < self.force_fall_until:
-                self.clip_idx = (self.clip_idx + 1) % len(self.fall_clips)
-                self._load_clip(self.fall_clips[self.clip_idx], mode="FALL")
-            else:
-                self.clip_idx = (self.clip_idx + 1) % len(self.adl_clips)
-                self._load_clip(self.adl_clips[self.clip_idx], mode="ADL")
-            ret, frame = self.current_cap.read()
-            self.frame_idx += 1
-            if not ret or frame is None:
-                return np.zeros((480, 640, 3), dtype=np.uint8), False
-
-        # UR Fall Dataset cam0: Nửa trái (320x240) là Depth, nửa phải (320x240) là RGB
-        h, w = frame.shape[:2]
-        rgb = frame[:, 320:] if (w == 640 and h == 240) else frame
-        rgb_640x480 = cv2.resize(rgb, (640, 480))
-        return rgb_640x480, (self.current_mode == "FALL")
-
-
 class InferencePipeline:
     """
     Chu trình suy luận 3 tầng thời gian thực trên Edge (3-Stage Multi-Person Real-Time Pipeline):
@@ -163,11 +57,10 @@ class InferencePipeline:
         preprocessor: PosePreprocessor,
         pose_detector: PoseDetector,
         model_manager,
-        clip_player: RealVideoClipPlayer,
         window_size: int,
         debounce_window: int,
         debounce_min: int,
-        video_source: str | None = None,
+        video_source: int | str = 0,
         person_gate: PersonPresenceGate | None = None,
         tracker: PersonTracker | None = None,
         track_ttl_sec: float = 3.0,
@@ -192,23 +85,42 @@ class InferencePipeline:
         self._last_person_renders: list[dict] = []
         self._last_gate_info: dict = {"person_present": True, "prob": 1.0}
 
-        self.has_physical_cam = False
-        self.cap = None
-        if video_source is not None:
+        self.video_source = 0 if video_source is None else video_source
+        self.cap: cv2.VideoCapture | None = None
+        self._last_cam_retry: float = 0.0
+        self._open_camera()
+
+    def _open_camera(self) -> bool:
+        """Mở kết nối tới thiết bị camera vật lý (/dev/video*) hoặc luồng RTSP/HTTP thực tế."""
+        if self.cap is not None:
             try:
-                src_val = int(video_source) if str(video_source).isdigit() else video_source
-                self.cap = cv2.VideoCapture(src_val)
-                self.has_physical_cam = self.cap.isOpened()
+                self.cap.release()
             except Exception:
-                self.has_physical_cam = False
+                pass
+            self.cap = None
 
-        self.clip_player = clip_player
+        src = self.video_source
+        src_val = int(src) if str(src).isdigit() else src
+        try:
+            if isinstance(src_val, int) and os.name != "nt":
+                cap = cv2.VideoCapture(src_val, cv2.CAP_V4L2)
+                if not cap.isOpened():
+                    cap = cv2.VideoCapture(src_val)
+            else:
+                cap = cv2.VideoCapture(src_val)
 
-    def trigger_fall_simulation(self, duration_sec: float = 3.5):
-        """Kích hoạt trạng thái té ngã giả lập trên luồng clip UR Fall."""
-        self.clip_player.trigger_fall(duration_sec)
-        self.tracker.reset()
-        self.person_states.clear()
+            if cap.isOpened():
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                self.cap = cap
+                print(f"✓ [Edge Camera] Đã mở luồng camera thực tế từ nguồn: {src_val}")
+                return True
+        except Exception as e:
+            print(f"⚠️ [Edge Camera] Không thể mở nguồn camera '{src_val}': {e}")
+
+        self.cap = None
+        return False
 
     def render_snapshot_jpeg(self, fallback_jpeg: bytes = b"") -> bytes:
         """
@@ -228,7 +140,6 @@ class InferencePipeline:
     def _run_3stage_on_frame(
         self,
         raw_frame: np.ndarray,
-        is_fall_clip: bool,
         now: float,
         t_start: float,
     ) -> tuple[bytes, dict]:
@@ -254,6 +165,7 @@ class InferencePipeline:
                 persons_telemetry=[],
                 now=now,
                 t_start=t_start,
+                camera_connected=True,
             )
 
         # Stage 1A: Phát hiện đa người bằng YOLOv8n-pose INT8
@@ -298,11 +210,6 @@ class InferencePipeline:
 
             p_fall = st.last_is_fall
             p_score = st.last_anomaly_score
-
-            if not p_fall and is_fall_clip and now < self.clip_player.force_fall_until:
-                p_fall = True
-                if p_score <= self.model_manager.threshold:
-                    p_score = self.model_manager.threshold * 2.5
 
             kps_xy = [
                 [round(float(tp.keypoints[i, 0]), 1), round(float(tp.keypoints[i, 1]), 1)]
@@ -356,11 +263,12 @@ class InferencePipeline:
             persons_telemetry=persons_telemetry,
             now=now,
             t_start=t_start,
+            camera_connected=True,
         )
 
     def _finalize_output(
         self,
-        raw_frame: np.ndarray,
+        raw_frame: np.ndarray | None,
         is_fall: bool,
         anomaly_score: float,
         lat_stage0: float,
@@ -371,20 +279,28 @@ class InferencePipeline:
         persons_telemetry: list[dict],
         now: float,
         t_start: float,
+        camera_connected: bool = True,
     ) -> tuple[bytes, dict]:
-        self.fps_timestamps.append(now)
-        if len(self.fps_timestamps) > 1:
-            time_span = self.fps_timestamps[-1] - self.fps_timestamps[0]
-            if time_span > 0:
-                self.current_fps = (len(self.fps_timestamps) - 1) / time_span
+        if camera_connected:
+            self.fps_timestamps.append(now)
+            if len(self.fps_timestamps) > 1:
+                time_span = self.fps_timestamps[-1] - self.fps_timestamps[0]
+                if time_span > 0:
+                    self.current_fps = (len(self.fps_timestamps) - 1) / time_span
+        else:
+            self.current_fps = 0.0
 
-        total_lat = (time.perf_counter() - t_start) * 1000.0
-        _, jpeg_buffer = cv2.imencode(".jpg", raw_frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
-        jpeg_bytes = jpeg_buffer.tobytes()
+        total_lat = (time.perf_counter() - t_start) * 1000.0 if camera_connected else 0.0
+        if raw_frame is not None and camera_connected:
+            _, jpeg_buffer = cv2.imencode(".jpg", raw_frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            jpeg_bytes = jpeg_buffer.tobytes()
+        else:
+            jpeg_bytes = b""
 
         model_info = self.model_manager.get_model_info()
         telemetry = {
             "timestamp": now,
+            "camera_connected": camera_connected,
             "status": "FALL_DETECTED" if is_fall else "NORMAL",
             "anomaly_score": round(float(anomaly_score), 6),
             "threshold": round(float(self.model_manager.threshold), 6),
@@ -405,21 +321,38 @@ class InferencePipeline:
         return jpeg_bytes, telemetry
 
     def process_frame(self) -> tuple[bytes, dict]:
-        """Đọc 1 frame từ camera vật lý hoặc UR Fall clip tại Edge và chạy qua pipeline 3 tầng."""
+        """Đọc 1 frame trực tiếp từ camera thực tế tại Edge và chạy qua pipeline 3 tầng."""
         t_start = time.perf_counter()
         now = time.time()
-        is_fall_clip = False
 
-        if self.has_physical_cam and self.cap and self.cap.isOpened():
+        if self.cap is None or not self.cap.isOpened():
+            if (now - self._last_cam_retry) >= 2.0:
+                self._last_cam_retry = now
+                self._open_camera()
+
+        if self.cap is not None and self.cap.isOpened():
             ret, raw_frame = self.cap.read()
-            if not ret or raw_frame is None:
-                raw_frame, is_fall_clip = self.clip_player.get_next_frame()
-        else:
-            raw_frame, is_fall_clip = self.clip_player.get_next_frame()
+            if ret and raw_frame is not None:
+                h, w = raw_frame.shape[:2]
+                if w != 640 or h != 480:
+                    raw_frame = cv2.resize(raw_frame, (640, 480))
+                return self._run_3stage_on_frame(raw_frame, now, t_start)
+            else:
+                # Mất kết nối với camera vật lý -> đóng để chu kỳ sau tự động mở lại
+                self.cap.release()
+                self.cap = None
 
-        if self.clip_player.clip_just_switched:
-            self.tracker.reset()
-            self.person_states.clear()
-            self.clip_player.clip_just_switched = False
-
-        return self._run_3stage_on_frame(raw_frame, is_fall_clip, now, t_start)
+        return self._finalize_output(
+            raw_frame=None,
+            is_fall=False,
+            anomaly_score=0.0,
+            lat_stage0=0.0,
+            lat_stage1=0.0,
+            lat_stage2=0.0,
+            stage0_person_present=False,
+            stage0_prob=0.0,
+            persons_telemetry=[],
+            now=now,
+            t_start=t_start,
+            camera_connected=False,
+        )
