@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, func
-from backend.app.db.session import get_db
-from backend.app.db.models import FallEvent
-from backend.app.domain.schemas import PaginatedFallEvents, FallEventStats, AcknowledgeResponse
+from app.db.session import get_db
+from app.db.models import FallEvent
+from app.domain.schemas import PaginatedFallEvents, FallEventStats, AcknowledgeResponse
 
 router = APIRouter(prefix="/api/events", tags=["Fall Events"])
 

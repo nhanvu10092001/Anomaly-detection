@@ -19,11 +19,11 @@ import numpy as np
 import torch
 import onnxruntime as ort
 
-from backend.app.engine.pose_detector import PoseDetector
-from backend.app.engine.preprocessor import PosePreprocessor
-from backend.app.engine.person_gate import PersonPresenceGate
-from backend.app.engine.tracker import PersonTracker
-from backend.app.core.yaml_config import resolve_asset_path
+from edge.engine.pose_detector import PoseDetector
+from edge.engine.preprocessor import PosePreprocessor
+from edge.engine.person_gate import PersonPresenceGate
+from edge.engine.tracker import PersonTracker
+from edge.yaml_config import resolve_asset_path
 
 # Định nghĩa các cạnh nối (edges) của bộ khung xương COCO (17 keypoints)
 COCO_EDGES = [
@@ -204,8 +204,8 @@ class Model2Scorer:
     def __init__(self):
         self.sup_sess = None
         self.ae_sess = None
-        sup_path = "backend/assets/checkpoints/supervised_classifier_int8.onnx"
-        ae_path = "backend/assets/checkpoints/student_int8.onnx"
+        sup_path = "edge/assets/checkpoints/supervised_classifier_int8.onnx"
+        ae_path = "edge/assets/checkpoints/pruned_student_int8.onnx"
         if os.path.exists(sup_path):
             try:
                 self.sup_sess = ort.InferenceSession(sup_path, providers=["CPUExecutionProvider"])
@@ -1217,9 +1217,9 @@ def run_end_to_end_external_video_review(
       - Stage 2: PersonTrackState + ModelManager (Debounce 3/5 + Supervised 1D-CNN INT8)
     """
     from unittest.mock import MagicMock
-    from backend.app.core.config import settings
-    from backend.app.engine.model_manager import ModelManager
-    from backend.app.engine.pipeline import InferencePipeline
+    from edge.config import settings
+    from edge.engine.model_manager import ModelManager
+    from edge.engine.pipeline import InferencePipeline
 
     print("\n=================================================================================")
     print("   KIỂM THỬ END-TO-END TRÊN VIDEO TẢI TỪ INTERNET (PRODUCTION INFERENCE PIPELINE)")
@@ -1242,7 +1242,7 @@ def run_end_to_end_external_video_review(
     # 2. Chọn video té ngã bối cảnh phòng học (Lecture_room) hoặc fall-15-cam0.mp4
     le2i_root = os.path.expanduser("~/.cache/kagglehub/datasets/tuyenldvn/falldataset-imvia")
     lecture_vids = sorted(glob.glob(os.path.join(le2i_root, "**", "Lecture*", "**", "*.avi"), recursive=True))
-    fall_test_path = lecture_vids[0] if lecture_vids else "backend/data/ur_fall_dataset/fall-15-cam0.mp4"
+    fall_test_path = lecture_vids[0] if lecture_vids else "edge/data/ur_fall_dataset/fall-15-cam0.mp4"
 
     model_manager = ModelManager(
         anomaly_models=settings.ANOMALY_MODELS,
@@ -1473,9 +1473,9 @@ def run_end_to_end_external_video_review(
 
 def main():
     parser = argparse.ArgumentParser(description="Visualize Model 2 training data & 3-Stage Multi-Person Pipeline on videos")
-    parser.add_argument("--urfall_dir", type=str, default="backend/data/ur_fall_dataset")
+    parser.add_argument("--urfall_dir", type=str, default="edge/data/ur_fall_dataset")
     parser.add_argument("--output_dir", type=str, default="ml_pipeline/data/vis_output")
-    parser.add_argument("--model1", type=str, default="backend/assets/checkpoints/yolov8n-pose.pt")
+    parser.add_argument("--model1", type=str, default="edge/assets/checkpoints/yolov8n-pose.pt")
     parser.add_argument("--imgsz", type=int, default=320)
     parser.add_argument("--num_samples", type=int, default=5)
     args = parser.parse_args()

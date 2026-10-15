@@ -1,7 +1,7 @@
 import os
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import declarative_base
-from backend.app.core.config import settings
+from app.core.config import settings
 
 def get_async_db_url(raw_url: str) -> str:
     """Chuyển đổi URL DB sang dialect bất đồng bộ (asyncpg / aiosqlite)."""

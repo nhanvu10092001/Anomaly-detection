@@ -1,30 +1,28 @@
 # Edge AI Node 📸
 
-Module đại diện cho thiết bị biên (Edge Device) trong hệ thống AIoT Fall Detection. Đảm nhận việc thu thập dữ liệu trực tiếp, xử lý suy luận mô hình AI và gửi bản tin khẩn cấp/trạng thái.
+Module độc lập đại diện cho thiết bị biên (**Edge Device**) trong hệ thống AIoT Fall Detection. Sở hữu trọn vẹn **3-Stage Multi-Person AI Inference Engine (`edge/engine/`)**, trọng số mô hình **ONNX INT8 (`edge/assets/checkpoints/`)** và tập dữ liệu video kiểm thử (`edge/data/ur_fall_dataset/`), hoàn toàn không phụ thuộc vào thư mục `backend/`.
 
 ## 🌟 Chức năng chính
-- **Video Ingestion:** Thu thập khung hình (frames) liên tục từ Webcam cục bộ, RTSP stream, hoặc File video offline.
-- **On-device AI Inference:** Chạy hệ thống `InferencePipeline` trực tiếp tại thiết bị. 
-  - Mô hình nhẹ hóa bằng Knowledge Distillation, Pruning, Quantization (ONNX INT8).
-  - Hoạt động ổn định kể cả khi giới hạn tài nguyên CPU/RAM nghiêm ngặt (mô phỏng Single Board Computer như Raspberry Pi 4, Orange Pi).
-- **Kafka Producer:** Đóng gói và đẩy dữ liệu viễn trắc thời gian thực (FPS, Latency, Anomaly Score) lên topics của Apache Kafka.
-- **Local Alarm System:** Có cơ chế báo động âm thanh trực tiếp (Audio alarm) ngay tại hiện trường khi nhận diện té ngã trước cả khi dashboard nhận được lệnh.
+- **Standalone 3-Stage AI Engine (`engine/`):**
+  - **Stage 0 (`person_gate.py`):** `PersonPresenceGate` sử dụng mạng Micro-CNN INT8 (`person_gate_int8.onnx`, 53.8 KB) kiểm tra nhanh khung hình có người hay phòng trống (~0.6 ms).
+  - **Stage 1 (`pose_detector.py` + `tracker.py`):** Phát hiện đa người bằng `yolov8n-pose_int8.onnx` (`imgsz=320`) kết hợp thuật toán theo dõi đa đối tượng `PersonTracker` (ByteTrack + Hungarian IoU/Mid-Hip/Keypoint).
+  - **Stage 2 (`preprocessor.py` + `model_manager.py` + `pipeline.py`):** Chuẩn hóa giải phẫu học bất biến vị trí `[-3, +3]` trên cửa sổ trượt 30 frames (10 Hz = 3.0s) cho từng Track ID và suy luận bằng `supervised_classifier_int8.onnx` hoặc `pruned_student_int8.onnx`.
+- **Bidirectional WebSocket Relay (`edge_agent.py`):** Truyền trực tiếp JPEG frames + JSON telemetry lên Central Backend qua `/ws/edge-feed/{device_id}` và nhận lệnh điều khiển (`TRIGGER_FALL`, `SWITCH_MODEL`) hoặc raw webcam frames từ trình duyệt để suy luận tại biên.
+- **Kafka Producer & MinIO Uploader:** Đẩy bản tin `aiot.telemetry`, `aiot.alerts` lên Apache Kafka và tải ảnh snapshot sự cố lên MinIO bucket `fall-snapshots`.
+- **Local Audio & GPIO Alarm (`audio_alarm.py`):** Kích hoạt còi báo động âm thanh tại chỗ (`alarm_siren.wav`) ngay khi phát hiện té ngã.
 
-## 🚀 Khởi chạy
+## 🚀 Khởi chạy độc lập (Standalone / Local Dev)
 
-Cách tối ưu nhất là để Docker Compose quản lý việc cấp phát và mô phỏng Edge Node (xem tài liệu gốc).
-
-Để khởi chạy cục bộ phục vụ debug thuật toán:
 ```bash
-# Đứng từ thư mục gốc của project
-export PYTHONPATH=.
-python edge/main.py
+# Chạy trực tiếp bên trong thư mục edge/
+cd edge
+python edge_agent.py
+```
+
+Hoặc build Docker image độc lập chỉ với context `./edge`:
+```bash
+docker build -t aiot-edge ./edge
 ```
 
 ## ⚙️ Cấu hình
-Thiết bị đọc file `edge/config.yaml` để thiết lập:
-- `device_id`: Định danh Edge Node (Mặc định lấy hostname).
-- Thông số kết nối Kafka (`bootstrap_servers`).
-- Thông số MinIO để đẩy ảnh sự cố cục bộ.
-- Ngưỡng thời gian chờ báo động (Cooldown period) để tránh spam cảnh báo.
-*(Tất cả có thể được ghi đè bằng Biến môi trường tương ứng).*
+Toàn bộ cấu hình thiết bị biên và đường dẫn mô hình ONNX INT8 nằm trong [`edge/config.yaml`](file:///home/si/study/aiot/edge/config.yaml) và có thể ghi đè qua biến môi trường.

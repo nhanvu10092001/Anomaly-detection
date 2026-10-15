@@ -19,11 +19,11 @@ import numpy as np
 import cv2
 import torch
 
-from backend.app.engine.pose_detector import PoseDetector
-from backend.app.engine.preprocessor import PosePreprocessor
-from backend.app.engine.person_gate import PersonPresenceGate
-from backend.app.engine.tracker import PersonTracker
-from backend.app.core.yaml_config import resolve_asset_path
+from edge.engine.pose_detector import PoseDetector
+from edge.engine.preprocessor import PosePreprocessor
+from edge.engine.person_gate import PersonPresenceGate
+from edge.engine.tracker import PersonTracker
+from edge.yaml_config import resolve_asset_path
 
 
 # =============================================================================
@@ -409,9 +409,9 @@ def extract_video_features(
 # 4. HÀM CHÍNH: TẠO HYBRID DATASET THEO TỪNG TRACK ID
 # =============================================================================
 def prepare_model2_dataset(
-    urfall_dir: str = "backend/data/ur_fall_dataset",
+    urfall_dir: str = "edge/data/ur_fall_dataset",
     output_npz: str = "ml_pipeline/data/dataset_le2i_mixed.npz",
-    model1_path: str = "backend/assets/checkpoints/yolov8n-pose.pt",
+    model1_path: str = "edge/assets/checkpoints/yolov8n-pose.pt",
     imgsz: int = 320,
     include_le2i: bool = True,
 ):
@@ -573,7 +573,7 @@ def prepare_model2_dataset(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--urfall_dir", type=str, default="backend/data/ur_fall_dataset")
+    parser.add_argument("--urfall_dir", type=str, default="edge/data/ur_fall_dataset")
     parser.add_argument("--output", type=str, default="ml_pipeline/data/dataset_le2i_mixed.npz")
     parser.add_argument("--imgsz", type=int, default=320)
     parser.add_argument("--no_le2i", action="store_true", help="Chỉ trích xuất URFD, bỏ qua Le2i")

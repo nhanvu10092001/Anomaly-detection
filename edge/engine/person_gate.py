@@ -22,7 +22,7 @@ class PersonPresenceGate:
 
     def __init__(
         self,
-        model_path: str = "backend/assets/checkpoints/person_gate_int8.onnx",
+        model_path: str = "assets/checkpoints/person_gate_int8.onnx",
         threshold: float = 0.35,
         img_size: int = 128,
         grace_period_sec: float = 1.0,

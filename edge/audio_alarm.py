@@ -7,9 +7,14 @@ import struct
 import shutil
 import threading
 import subprocess
+from pathlib import Path
 from typing import Optional
 
-from edge.config import settings
+_EDGE_DIR = str(Path(__file__).resolve().parent)
+if _EDGE_DIR not in sys.path:
+    sys.path.insert(0, _EDGE_DIR)
+
+from config import settings
 
 class EdgeAudioAlarm:
     """

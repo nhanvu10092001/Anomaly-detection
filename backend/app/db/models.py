@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, Float, Boolean, DateTime, Text
-from backend.app.db.session import Base
+from app.db.session import Base
 
 class FallEvent(Base):
     """

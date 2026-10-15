@@ -9,34 +9,30 @@ volumes:
 
 services:
   # =================================================================
-  # 1. EDGE DEVICE (GIẢ LẬP THIẾT BỊ BIÊN VỚI GIỚI HẠN CPU/RAM)
+  # 1. EDGE DEVICE (CHẠY TOÀN BỘ AI INFERENCE ENGINE 3 TẦNG ĐỘC LẬP)
   # =================================================================
   edge-device:
     build:
-      context: .
-      dockerfile: edge/Dockerfile
+      context: ./edge
+      dockerfile: Dockerfile
     container_name: aiot-edge-device-01
     restart: unless-stopped
     networks:
       - aiot-network
     environment:
-      # Cấu hình chính: edge/config.yaml (+ backend/config.yaml cho inference)
       - PYTHONUNBUFFERED=1
     volumes:
       - ./edge:/app/edge
-      - ./backend:/app/backend
-    # Giới hạn phần cứng nghiêm ngặt mô phỏng Edge SBC (Raspberry Pi 5 / Jetson Nano)
     deploy:
       resources:
         limits:
-          cpus: '2.0'         # Tối đa 2 Cores CPU
-          memory: 2048M       # Tối đa 2GB RAM
+          cpus: '2.0'
+          memory: 2048M
         reservations:
           cpus: '1.0'
           memory: 1024M
     depends_on:
       - message-queue
-      - file-storage
       - backend
 
   # =================================================================
@@ -44,8 +40,8 @@ services:
   # =================================================================
   backend:
     build:
-      context: .
-      dockerfile: backend/Dockerfile
+      context: ./backend
+      dockerfile: Dockerfile
     container_name: aiot-backend-server
     restart: unless-stopped
     networks:
@@ -55,10 +51,8 @@ services:
     command: uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
     volumes:
       - ./backend:/app/backend
-      - ./edge:/app/edge
     environment:
       - PYTHONUNBUFFERED=1
-      # Cấu hình chính: backend/config.yaml; dưới đây chỉ ghi đè theo môi trường Docker
       - DATABASE_URL=postgresql://aiot_user:aiot_secret@database:5432/aiot_db
       - KAFKA_BOOTSTRAP_SERVERS=message-queue:9092
       - MINIO_ENDPOINT=file-storage:9000
@@ -72,8 +66,8 @@ services:
   # =================================================================
   frontend:
     build:
-      context: .
-      dockerfile: frontend/Dockerfile
+      context: ./frontend
+      dockerfile: Dockerfile
     container_name: aiot-frontend-dashboard
     restart: unless-stopped
     networks:
@@ -104,7 +98,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
 
   # =================================================================
-  # 5. OBJECT STORAGE (MINIO - S3 COMPATIBLE CHO VIDEO/SNAPSHOTS)
+  # 5. OBJECT STORAGE (MINIO - S3 COMPATIBLE CHO SNAPSHOTS)
   # =================================================================
   file-storage:
     image: quay.io/minio/minio:latest
@@ -113,8 +107,8 @@ services:
     networks:
       - aiot-network
     ports:
-      - "9000:9000"  # S3 API
-      - "9001:9001"  # Web Console
+      - "9000:9000"
+      - "9001:9001"
     command: server /data --console-address ":9001"
     environment:
       - MINIO_ROOT_USER=minioadmin
@@ -150,7 +144,7 @@ services:
       - kafka_data:/var/lib/kafka/data
 
   # =================================================================
-  # 7. KAFKA WEB UI (QUẢN LÝ TOPICS, MESSAGES VÀ PARTITIONS)
+  # 7. KAFKA WEB UI
   # =================================================================
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
@@ -192,7 +186,7 @@ services:
     networks:
       - aiot-network
     ports:
-      - "3001:3000"  # Expose at 3001 to avoid conflict với Next.js
+      - "3001:3000"
     environment:
       - GF_SECURITY_ADMIN_USER=admin
       - GF_SECURITY_ADMIN_PASSWORD=admin

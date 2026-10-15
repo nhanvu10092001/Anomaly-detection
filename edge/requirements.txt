@@ -1,6 +1,4 @@
 kafka-python-ng>=2.2.3
-minio>=7.2.0
-requests>=2.31.0
 numpy>=1.26.0,<2.0.0
 opencv-python-headless>=4.9.0
 onnx>=1.16.0
@@ -11,8 +9,4 @@ torchvision>=0.17.0
 ultralytics>=8.2.0
 websockets>=12.0
 pydantic>=2.7.0
-pydantic-settings>=2.2.0
 pyyaml>=6.0
-loguru>=0.7.2
-pytest>=8.0.0
-

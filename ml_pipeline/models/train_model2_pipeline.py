@@ -93,7 +93,7 @@ def evaluate_model(model_or_session, x_normal, x_fall, threshold, is_onnx=False,
 
 def run_pipeline(
     data_path: str = "ml_pipeline/data/dataset_le2i_mixed.npz",
-    output_dir: str = "backend/assets/checkpoints",
+    output_dir: str = "edge/assets/checkpoints",
     teacher_epochs: int = 25,
     distill_epochs: int = 25,
     finetune_epochs: int = 10,
@@ -396,13 +396,13 @@ def run_pipeline(
     print(f"  -> Tốc độ suy luận (Throughput):     {fps:.0f} FPS")
     print("==========================================================================\n")
 
-    # Cập nhật thresholds mới vào backend/config.yaml
+    # Cập nhật thresholds mới vào edge/config.yaml
     update_model_manager_thresholds(teacher_thresh, distill_thresh, int8_thresh, int8_thresh)
 
 def update_model_manager_thresholds(th_t, th_d, th_p, th_i8):
-    """Cập nhật ngưỡng mới vào backend/config.yaml (mục anomaly_models), giữ nguyên comment."""
+    """Cập nhật ngưỡng mới vào edge/config.yaml (mục anomaly_models), giữ nguyên comment."""
     import re
-    cfg_path = "backend/config.yaml"
+    cfg_path = "edge/config.yaml"
     if not os.path.exists(cfg_path):
         return
     with open(cfg_path, "r", encoding="utf-8") as f:
@@ -413,7 +413,7 @@ def update_model_manager_thresholds(th_t, th_d, th_p, th_i8):
 
     with open(cfg_path, "w", encoding="utf-8") as f:
         f.write(content)
-    print("✓ Đã cập nhật tự động ngưỡng Threshold mới vào backend/config.yaml")
+    print("✓ Đã cập nhật tự động ngưỡng Threshold mới vào edge/config.yaml")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

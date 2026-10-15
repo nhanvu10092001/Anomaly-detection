@@ -59,7 +59,7 @@ def run_supervised_pipeline(data_path="ml_pipeline/data/dataset_le2i_mixed.npz",
     print("   HUẤN LUYỆN SUPERVISED 1D-CNN BINARY CLASSIFIER (MÔ HÌNH MỚI)           ")
     print("==========================================================================\n")
 
-    from backend.app.engine.preprocessor import PosePreprocessor
+    from edge.engine.preprocessor import PosePreprocessor
 
     torch.manual_seed(42)
     np.random.seed(42)
@@ -169,7 +169,7 @@ def run_supervised_pipeline(data_path="ml_pipeline/data/dataset_le2i_mixed.npz",
     wrapper.eval()
     dummy_input = torch.randn(1, 30, 34)
 
-    out_dir = "backend/assets/checkpoints"
+    out_dir = "edge/assets/checkpoints"
     os.makedirs(out_dir, exist_ok=True)
     fp32_path = os.path.join(out_dir, "supervised_classifier_fp32.onnx")
     int8_path = os.path.join(out_dir, "supervised_classifier_int8.onnx")
@@ -249,42 +249,29 @@ def run_supervised_pipeline(data_path="ml_pipeline/data/dataset_le2i_mixed.npz",
     print("==========================================================================")
 
     import re
-    cfg_path = "backend/config.yaml"
-    with open(cfg_path, "r", encoding="utf-8") as f:
-        content = f.read()
-
-    new_model_block = f"""  supervised_classifier:
-    name: Supervised 1D-CNN Classifier INT8 (ONNX Runtime)
-    path: backend/assets/checkpoints/supervised_classifier_int8.onnx
-    size_str: {os.path.getsize(int8_path)/1024:.1f} KB
-    threshold: {best_th:.6f}
-"""
-    if "supervised_classifier:" in content:
-        content = re.sub(
-            r'  supervised_classifier:\n(?:    .*\n)*',
-            new_model_block,
-            content
-        )
-    else:
-        content = re.sub(r'(anomaly_models:\n)', r'\1' + new_model_block, content)
-    content = re.sub(r'default_anomaly_model:.*', r'default_anomaly_model: supervised_classifier', content)
-    with open(cfg_path, "w", encoding="utf-8") as f:
-        f.write(content)
-    print("✓ Đã cấu hình Supervised Classifier làm model mặc định trong backend/config.yaml")
-
-    # Đồng bộ sang edge/config.yaml
     edge_cfg = "edge/config.yaml"
     if os.path.exists(edge_cfg):
         with open(edge_cfg, "r", encoding="utf-8") as f:
-            edge_content = f.read()
-        match = re.search(r"anomaly_models:\n(?:  .*(?:\n|$))*", content)
-        if match:
-            anomaly_block = match.group(0).rstrip("\n") + "\n\n"
-            edge_content = re.sub(r"anomaly_models:\n(?:  .*(?:\n|$))*\n*", anomaly_block, edge_content)
-            edge_content = re.sub(r"default_anomaly_model:.*", r"default_anomaly_model: supervised_classifier", edge_content)
-            with open(edge_cfg, "w", encoding="utf-8") as f:
-                f.write(edge_content)
-            print("✓ Đã đồng bộ tự động Threshold sang edge/config.yaml!")
+            content = f.read()
+
+        new_model_block = f"""  supervised_classifier:
+    name: Supervised 1D-CNN Classifier INT8 (ONNX Runtime)
+    path: assets/checkpoints/supervised_classifier_int8.onnx
+    size_str: {os.path.getsize(int8_path)/1024:.1f} KB
+    threshold: {best_th:.6f}
+"""
+        if "supervised_classifier:" in content:
+            content = re.sub(
+                r'  supervised_classifier:\n(?:    .*\n)*',
+                new_model_block,
+                content
+            )
+        else:
+            content = re.sub(r'(anomaly_models:\n)', r'\1' + new_model_block, content)
+        content = re.sub(r'default_anomaly_model:.*', r'default_anomaly_model: supervised_classifier', content)
+        with open(edge_cfg, "w", encoding="utf-8") as f:
+            f.write(content)
+        print("✓ Đã cấu hình Supervised Classifier làm model mặc định trong edge/config.yaml")
 
 if __name__ == "__main__":
     run_supervised_pipeline()

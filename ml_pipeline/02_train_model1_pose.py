@@ -4,7 +4,7 @@ Pipeline Step 2: Huấn luyện, Lượng tử hóa và Đánh giá Model 1 (YOL
 - Cố định kích thước ảnh huấn luyện và xuất ở imgsz=320
 - Đánh giá chất lượng (mAP) trực tiếp ngay sau khi huấn luyện xong
 - Xuất sang ONNX FP32 và ONNX Runtime INT8 (Dynamic Quantization)
-- Tự động đồng bộ các checkpoint sinh ra vào backend/assets/checkpoints/
+- Tự động đồng bộ các checkpoint sinh ra vào edge/assets/checkpoints/
 """
 
 import os
@@ -17,11 +17,11 @@ from ultralytics import YOLO
 
 def train_and_compress_model1(
     data_yaml: str = "ml_pipeline/data/coco-pose.yaml",
-    student_weights: str = "yolov8n-pose.pt",
+    student_weights: str = "edge/assets/checkpoints/yolov8n-pose.pt",
     epochs: int = 15,
     batch_size: int = 16,
     img_size: int = 320,
-    checkpoints_dir: str = "backend/assets/checkpoints"
+    checkpoints_dir: str = "edge/assets/checkpoints"
 ):
     print("==========================================================================")
     print("   [STEP 2] HUẤN LUYỆN, LƯỢNG TỬ HÓA VÀ ĐÁNH GIÁ MODEL 1 (YOLO POSE)      ")
@@ -30,7 +30,7 @@ def train_and_compress_model1(
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     os.makedirs(checkpoints_dir, exist_ok=True)
-    project_run_dir = os.path.abspath("backend/models/runs")
+    project_run_dir = os.path.abspath("ml_pipeline/data/runs")
 
     # =========================================================================
     # GIAI ĐOẠN 1: HUẤN LUYỆN STUDENT YOLOV8N-POSE (DISTILLATION)

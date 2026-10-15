@@ -1,4 +1,4 @@
-from backend.app.core.logger import log
+from app.core.logger import log
 import asyncio
 import json
 import logging
@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import Callable
 from sqlalchemy import select
 
-from backend.app.db.models import FallEvent
+from app.db.models import FallEvent
 
 logger = logging.getLogger("KafkaAlertConsumer")
 
@@ -41,13 +41,6 @@ class KafkaAlertConsumerWorker:
         self.ws_broadcaster = ws_broadcaster
         self.default_threshold = default_threshold
 
-        if self.minio_client:
-            try:
-                if not self.minio_client.bucket_exists(self.minio_bucket):
-                    self.minio_client.make_bucket(self.minio_bucket)
-            except Exception as e:
-                logger.error(f"[MinIO Init Error]: {e}")
-
     def start(self, loop: asyncio.AbstractEventLoop):
         self.running = True
         self.loop = loop
@@ -60,6 +53,13 @@ class KafkaAlertConsumerWorker:
         logger.info("-> [Kafka Consumer Worker] Đang dừng worker...")
 
     def _run_consumer(self):
+        if self.minio_client:
+            try:
+                if not self.minio_client.bucket_exists(self.minio_bucket):
+                    self.minio_client.make_bucket(self.minio_bucket)
+            except Exception as e:
+                logger.error(f"[MinIO Init Error]: {e}")
+
         consumer = None
         while self.running:
             try:

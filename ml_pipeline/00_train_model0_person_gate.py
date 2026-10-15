@@ -8,8 +8,8 @@ Pipeline Step 0: Huấn luyện và Lượng tử hóa Stage 0 Person Presence C
     khung hình nền phòng CCTV tái tạo bằng Inpainting / Temporal Median Background,
     các vùng cắt nền không chứa người và ảnh COCO không có người.
 - Xuất mô hình:
-  + backend/assets/checkpoints/person_gate_fp32.onnx
-  + backend/assets/checkpoints/person_gate_int8.onnx
+  + edge/assets/checkpoints/person_gate_fp32.onnx
+  + edge/assets/checkpoints/person_gate_int8.onnx
 """
 
 import os
@@ -25,8 +25,8 @@ import onnx
 import onnxruntime as ort
 from onnxruntime.quantization import quantize_dynamic, QuantType
 
-from backend.app.engine.pose_detector import PoseDetector
-from backend.app.core.yaml_config import resolve_asset_path
+from edge.engine.pose_detector import PoseDetector
+from edge.yaml_config import resolve_asset_path
 from ml_pipeline.models.architectures.person_gate_cnn import (
     PersonPresenceCNN,
     PersonGateONNXWrapper,
@@ -91,8 +91,8 @@ def extract_non_person_crops(frame_bgr: np.ndarray, bbox: list[int]) -> list[np.
 
 
 def collect_gate_dataset(
-    urfall_dir: str = "backend/data/ur_fall_dataset",
-    model1_path: str = "backend/assets/checkpoints/yolov8n-pose.pt",
+    urfall_dir: str = "edge/data/ur_fall_dataset",
+    model1_path: str = "edge/assets/checkpoints/yolov8n-pose.pt",
     img_size: int = 128,
 ) -> tuple[np.ndarray, np.ndarray]:
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -226,7 +226,7 @@ def collect_gate_dataset(
 
 
 def train_person_gate(
-    output_dir: str = "backend/assets/checkpoints",
+    output_dir: str = "edge/assets/checkpoints",
     epochs: int = 25,
     batch_size: int = 64,
     lr: float = 1.5e-3,

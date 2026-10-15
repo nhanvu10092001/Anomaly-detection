@@ -1,9 +1,16 @@
 import os
+import sys
+from pathlib import Path
 from pydantic import BaseModel
 
-from edge.yaml_config import load_yaml_settings
+_EDGE_DIR = str(Path(__file__).resolve().parent)
+if _EDGE_DIR not in sys.path:
+    sys.path.insert(0, _EDGE_DIR)
+
+from yaml_config import load_yaml_settings
 
 DEFAULT_CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.yaml")
+
 
 class EdgeSettings(BaseModel):
     DEVICE_ID: str
@@ -13,12 +20,6 @@ class EdgeSettings(BaseModel):
     KAFKA_TOPIC_TELEMETRY: str
     KAFKA_TOPIC_ALERTS: str
     KAFKA_TOPIC_COMMANDS: str
-
-    MINIO_ENDPOINT: str
-    MINIO_ACCESS_KEY: str
-    MINIO_SECRET_KEY: str
-    MINIO_BUCKET: str
-    MINIO_PUBLIC_URL: str
 
     FRAME_INTERVAL_SEC: float
     ALERT_COOLDOWN_SEC: float
@@ -38,7 +39,7 @@ class EdgeSettings(BaseModel):
     DEBOUNCE_WINDOW: int
     DEBOUNCE_MIN: int
 
-    PERSON_GATE_MODEL_PATH: str = "backend/assets/checkpoints/person_gate_int8.onnx"
+    PERSON_GATE_MODEL_PATH: str = "assets/checkpoints/person_gate_int8.onnx"
     PERSON_GATE_THRESH: float = 0.35
     PERSON_GATE_GRACE_SEC: float = 1.0
 
@@ -60,6 +61,7 @@ class EdgeSettings(BaseModel):
     @property
     def ANOMALY_THRESHOLD(self) -> float:
         return float(self.ANOMALY_MODELS[self.DEFAULT_ANOMALY_MODEL]["threshold"])
+
 
 settings = load_yaml_settings(EdgeSettings, DEFAULT_CONFIG_PATH, "EDGE_CONFIG")
 settings.BACKEND_WS_URL = settings.BACKEND_WS_URL.format(device_id=settings.DEVICE_ID)
