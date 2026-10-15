@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { TrendingUp } from 'lucide-react';
 
 interface TelemetryChartProps {
   scoreHistory: number[];
@@ -18,105 +17,159 @@ export default function TelemetryChart({
 }: TelemetryChartProps) {
   const isFall = status === 'FALL_DETECTED';
 
-  // Tính scale đồ thị SVG
-  const width = 500;
-  const height = 140;
-  const padding = 20;
+  const width = 560;
+  const height = 136;
+  const padLeft = 44;
+  const padRight = 14;
+  const padTop = 14;
+  const padBottom = 22;
 
-  const maxVal = Math.max(threshold * 2.5, ...scoreHistory, 0.05);
+  const safeThreshold = threshold > 0 ? threshold : 0.5;
+  const maxVal = Math.max(safeThreshold * 1.8, ...scoreHistory, 0.1);
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
 
   const getX = (index: number) => {
-    if (scoreHistory.length <= 1) return padding;
-    return padding + (index / (scoreHistory.length - 1)) * (width - 2 * padding);
+    if (scoreHistory.length <= 1) return padLeft;
+    return padLeft + (index / (scoreHistory.length - 1)) * plotW;
   };
 
   const getY = (val: number) => {
     const clamped = Math.max(0, Math.min(val, maxVal));
-    return height - padding - (clamped / maxVal) * (height - 2 * padding);
+    return padTop + plotH - (clamped / maxVal) * plotH;
   };
 
   const points = scoreHistory.map((val, idx) => `${getX(idx)},${getY(val)}`).join(' ');
-  const thresholdY = getY(threshold);
+  const thresholdY = getY(safeThreshold);
+  const strokeColor = isFall ? '#ef4444' : '#10b981';
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col gap-3 shadow-lg">
-      <div className="flex justify-between items-center border-b border-slate-800/80 pb-2.5">
-        <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
-          <TrendingUp className="w-4 h-4 text-cyan-400" />
-          <span>Real-Time Anomaly Score Tracker</span>
+    <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 flex flex-col gap-3">
+      <div className="flex flex-wrap justify-between items-center gap-2 border-b border-zinc-800 pb-2.5">
+        <div>
+          <h3 className="text-sm font-semibold text-zinc-100">
+            Biểu đồ điểm bất thường (Anomaly Score)
+          </h3>
+          <p className="text-xs text-zinc-500">
+            Cửa sổ 50 mẫu gần nhất (~5 giây @ 10Hz)
+          </p>
         </div>
-        <div className="flex items-center gap-3 text-xs">
-          <span className="flex items-center gap-1.5 text-slate-400 font-mono">
-            <span className="w-2.5 h-0.5 bg-rose-500 inline-block border-t border-dashed"></span>
-            Threshold: {threshold.toFixed(4)}
+
+        <div className="flex items-center gap-4 text-xs font-mono tabular-nums">
+          <span className="flex items-center gap-1.5 text-zinc-400">
+            <span className="w-3 border-t border-dashed border-amber-500 inline-block" />
+            Ngưỡng: <strong className="text-zinc-200">{safeThreshold.toFixed(4)}</strong>
           </span>
           <span
-            className={`font-mono font-bold px-2 py-0.5 rounded text-xs ${
-              isFall ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+            className={`px-2 py-0.5 rounded font-semibold border ${
+              isFall
+                ? 'bg-red-950/80 text-red-400 border-red-800'
+                : 'bg-zinc-800 text-emerald-400 border-zinc-700'
             }`}
           >
-            Score: {currentScore.toFixed(4)}
+            Hiện tại: {currentScore.toFixed(4)}
           </span>
         </div>
       </div>
 
-      <div className="w-full overflow-hidden flex items-center justify-center">
-        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-32 overflow-visible">
+      <div className="w-full overflow-hidden">
+        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-32 select-none">
           <defs>
-            <linearGradient id="scoreGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor={isFall ? '#f43f5e' : '#06b6d4'} stopOpacity="0.4" />
-              <stop offset="100%" stopColor={isFall ? '#f43f5e' : '#06b6d4'} stopOpacity="0.0" />
+            <linearGradient id="scoreAreaGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor={strokeColor} stopOpacity="0.18" />
+              <stop offset="100%" stopColor={strokeColor} stopOpacity="0.0" />
             </linearGradient>
           </defs>
 
-          {/* Grid lines */}
-          <line x1={padding} y1={padding} x2={width - padding} y2={padding} stroke="#334155" strokeWidth="0.5" strokeDasharray="3 3" />
-          <line x1={padding} y1={height / 2} x2={width - padding} y2={height / 2} stroke="#334155" strokeWidth="0.5" strokeDasharray="3 3" />
-          <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} stroke="#334155" strokeWidth="0.5" />
+          {/* Đường lưới ngang & Nhãn trục Y */}
+          <line x1={padLeft} y1={padTop} x2={width - padRight} y2={padTop} stroke="#27272a" strokeWidth="1" />
+          <text x={padLeft - 6} y={padTop + 4} textAnchor="end" className="fill-zinc-500 text-[10px] font-mono">
+            {maxVal.toFixed(2)}
+          </text>
 
-          {/* Đường ngưỡng cảnh báo (Threshold Line màu đỏ đứt nét) */}
           <line
-            x1={padding}
-            y1={thresholdY}
-            x2={width - padding}
-            y2={thresholdY}
-            stroke="#f43f5e"
-            strokeWidth="1.5"
-            strokeDasharray="4 4"
+            x1={padLeft}
+            y1={padTop + plotH / 2}
+            x2={width - padRight}
+            y2={padTop + plotH / 2}
+            stroke="#27272a"
+            strokeWidth="1"
+            strokeDasharray="2 2"
           />
 
-          {/* Vùng fill dưới đồ thị */}
+          <line
+            x1={padLeft}
+            y1={padTop + plotH}
+            x2={width - padRight}
+            y2={padTop + plotH}
+            stroke="#27272a"
+            strokeWidth="1"
+          />
+          <text x={padLeft - 6} y={padTop + plotH + 3} textAnchor="end" className="fill-zinc-500 text-[10px] font-mono">
+            0.00
+          </text>
+
+          {/* Đường ngưỡng cảnh báo (Threshold) */}
+          <line
+            x1={padLeft}
+            y1={thresholdY}
+            x2={width - padRight}
+            y2={thresholdY}
+            stroke="#f59e0b"
+            strokeWidth="1.2"
+            strokeDasharray="4 4"
+          />
+          <text
+            x={padLeft - 6}
+            y={Math.max(padTop + 10, Math.min(padTop + plotH - 6, thresholdY + 3))}
+            textAnchor="end"
+            className="fill-amber-400 text-[10px] font-mono"
+          >
+            {safeThreshold.toFixed(2)}
+          </text>
+
+          {/* Vùng tô dưới đường biểu đồ */}
           {scoreHistory.length > 1 && (
             <polygon
-              points={`${padding},${height - padding} ${points} ${getX(scoreHistory.length - 1)},${height - padding}`}
-              fill="url(#scoreGradient)"
+              points={`${padLeft},${padTop + plotH} ${points} ${getX(scoreHistory.length - 1)},${padTop + plotH}`}
+              fill="url(#scoreAreaGrad)"
             />
           )}
 
-          {/* Đường vẽ điểm MSE Score */}
+          {/* Đường nối dữ liệu */}
           {scoreHistory.length > 1 && (
             <polyline
               fill="none"
-              stroke={isFall ? '#f43f5e' : '#22d3ee'}
-              strokeWidth="2.5"
+              stroke={strokeColor}
+              strokeWidth="1.75"
               strokeLinecap="round"
               strokeLinejoin="round"
               points={points}
             />
           )}
 
-          {/* Chấm tròn tại điểm mới nhất */}
+          {/* Chấm neo cố định tại điểm mới nhất */}
           {scoreHistory.length > 0 && (
             <circle
               cx={getX(scoreHistory.length - 1)}
               cy={getY(currentScore)}
-              r="4.5"
-              fill={isFall ? '#f43f5e' : '#22d3ee'}
-              className="animate-ping"
+              r="3.5"
+              fill={strokeColor}
+              stroke="#09090b"
+              strokeWidth="1.5"
             />
           )}
+
+          {/* Nhãn trục X */}
+          <text x={padLeft} y={height - 4} className="fill-zinc-600 text-[10px] font-mono">
+            -5.0s
+          </text>
+          <text x={width - padRight} y={height - 4} textAnchor="end" className="fill-zinc-500 text-[10px] font-mono">
+            Hiện tại
+          </text>
         </svg>
       </div>
     </div>
   );
 }
+

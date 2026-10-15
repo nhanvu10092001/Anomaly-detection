@@ -56,6 +56,25 @@ function resolveInitialBackendUrl(fallback: string): string {
   return fallback;
 }
 
+export interface ModelInfo {
+  name: string;
+  size_str: string;
+  threshold: number;
+}
+
+const DEFAULT_MODELS: Record<string, ModelInfo> = {
+  supervised_classifier: {
+    name: 'Supervised 1D-CNN Classifier INT8 (ONNX Runtime)',
+    size_str: '94.7 KB',
+    threshold: 0.5,
+  },
+  pruned_student: {
+    name: 'Pruned Student 1D-CNN AutoEncoder INT8 (ONNX Runtime)',
+    size_str: '43.0 KB',
+    threshold: 0.066803,
+  },
+};
+
 export function useWebSocketStream(initialBackendUrl: string = 'http://localhost:8000') {
   const [frameUrl, setFrameUrl] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetryData | null>(null);
@@ -65,21 +84,35 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [alerts, setAlerts] = useState<FallAlert[]>([]);
   const [latestAlert, setLatestAlert] = useState<FallAlert | null>(null);
+  const [availableModels, setAvailableModels] = useState<Record<string, ModelInfo>>(DEFAULT_MODELS);
+  const [isSwitchingModel, setIsSwitchingModel] = useState<boolean>(false);
+  const [isSimulatingFall, setIsSimulatingFall] = useState<boolean>(false);
   const [backendUrl] = useState<string>(() => resolveInitialBackendUrl(initialBackendUrl));
   const [reconnectToken, setReconnectToken] = useState<number>(0);
 
   const wsBase = backendUrl.replace(/^http/, 'ws');
 
-  // Nạp lịch sử sự cố ban đầu từ Database
+  // Nạp lịch sử sự cố ban đầu và danh sách model từ Backend
   useEffect(() => {
     let active = true;
-    fetch(`${backendUrl}/api/events?limit=20`)
+    fetch(`${backendUrl}/api/events?limit=30`)
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (active && json?.events) setAlerts(json.events);
       })
       .catch((err) => {
         console.warn('Không thể nạp lịch sử sự kiện:', err);
+      });
+
+    fetch(`${backendUrl}/api/models`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (active && json?.models) {
+          setAvailableModels(json.models);
+        }
+      })
+      .catch(() => {
+        // Fallback giữ nguyên DEFAULT_MODELS
       });
 
     return () => {
@@ -172,6 +205,9 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
 
           const data: TelemetryData = parsed;
           setTelemetry(data);
+          if (data.available_models) {
+            setAvailableModels(data.available_models);
+          }
           if (typeof data.anomaly_score === 'number') {
             setScoreHistory((prev) => [...prev, data.anomaly_score].slice(-HISTORY_LENGTH));
           }
@@ -202,6 +238,7 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
   const retryCamera = useCallback(() => setReconnectToken((n) => n + 1), []);
 
   const triggerFallSimulation = useCallback(async (durationSec: number = 4.0) => {
+    setIsSimulatingFall(true);
     try {
       await fetch(`${backendUrl}/api/simulate-fall`, {
         method: 'POST',
@@ -210,6 +247,23 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
       });
     } catch (err) {
       console.error('Lỗi kích hoạt mô phỏng té ngã:', err);
+    } finally {
+      setTimeout(() => setIsSimulatingFall(false), 1200);
+    }
+  }, [backendUrl]);
+
+  const switchModel = useCallback(async (modelKey: string) => {
+    setIsSwitchingModel(true);
+    try {
+      await fetch(`${backendUrl}/api/models/switch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model_key: modelKey })
+      });
+    } catch (err) {
+      console.error('Lỗi chuyển đổi mô hình:', err);
+    } finally {
+      setTimeout(() => setIsSwitchingModel(false), 600);
     }
   }, [backendUrl]);
 
@@ -234,9 +288,13 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
     cameraError,
     alerts,
     latestAlert,
+    availableModels,
+    isSwitchingModel,
+    isSimulatingFall,
     backendUrl,
     retryCamera,
     triggerFallSimulation,
+    switchModel,
     acknowledgeAlert
   };
 }

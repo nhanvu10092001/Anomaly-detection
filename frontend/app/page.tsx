@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { Activity, Radio, Server, CheckCircle2 } from 'lucide-react';
 import { useWebSocketStream } from '@/hooks/useWebSocketStream';
 import VideoPlayer from '@/components/VideoPlayer';
 import TelemetryChart from '@/components/TelemetryChart';
@@ -20,61 +19,88 @@ export default function Home() {
     cameraError,
     retryCamera,
     triggerFallSimulation,
+    switchModel,
+    availableModels,
+    isSwitchingModel,
+    isSimulatingFall,
     alerts,
+    latestAlert,
     acknowledgeAlert,
     backendUrl: resolvedBackendUrl
   } = useWebSocketStream(backendUrl);
 
   const status = telemetry?.status ?? 'NORMAL';
   const anomalyScore = telemetry?.anomaly_score ?? 0;
-  const threshold = telemetry?.threshold ?? 0;
+  const threshold = telemetry?.threshold ?? 0.5;
   const modelName = telemetry?.active_model_name;
-  const modelSize = telemetry?.model_size;
+  const unresolvedCount = alerts.filter((a) => !a.acknowledged).length;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-slate-950">
-      {/* Header bar */}
-      <header className="border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-md sticky top-0 z-30 px-6 py-4">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-cyan-500/10 rounded-xl text-cyan-400 border border-cyan-500/20 shadow-[0_0_15px_rgba(6,182,212,0.15)]">
-              <Activity className="w-6 h-6 animate-pulse" />
+    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col font-sans selection:bg-zinc-700 selection:text-white">
+      {/* Thanh điều hướng trên cùng (Top Operational Bar) */}
+      <header className="border-b border-zinc-800 bg-zinc-950 sticky top-0 z-30 px-4 sm:px-6 h-14 flex items-center">
+        <div className="max-w-7xl w-full mx-auto flex justify-between items-center gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2">
+              <span
+                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                  status === 'FALL_DETECTED'
+                    ? 'bg-red-500'
+                    : isConnected
+                      ? 'bg-emerald-500'
+                      : 'bg-zinc-600'
+                }`}
+              />
+              <h1 className="text-sm sm:text-base font-semibold tracking-tight text-zinc-100 truncate">
+                Giám sát phát hiện té ngã
+              </h1>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-extrabold tracking-tight text-slate-100">
-                  Hệ Thống Giám Sát Té Ngã AIoT (Edge Fall Surveillance)
-                </h1>
-              </div>
-              <p className="text-xs text-slate-400">
-                {modelName ? `Stage 1 YOLOv8n-Pose INT8 + Stage 2 ${modelName}${modelSize ? ` (${modelSize})` : ''}` : 'Đang chờ dữ liệu từ backend...'}
-              </p>
-            </div>
+            <span className="hidden md:inline text-zinc-700">/</span>
+            <span className="hidden md:inline text-xs text-zinc-400 font-mono truncate">
+              {modelName || 'Đang đồng bộ cấu hình từ thiết bị biên...'}
+            </span>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800">
-              <Radio className={`w-3.5 h-3.5 ${isConnected ? 'text-emerald-400 animate-pulse' : 'text-rose-500'}`} />
-              <span className="text-slate-300 font-mono">
-                {isConnected ? 'Backend: ONLINE' : 'Backend: OFFLINE'}
+          <div className="flex items-center gap-2.5 text-xs shrink-0">
+            {unresolvedCount > 0 && (
+              <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded bg-red-950/90 border border-red-800 text-red-300 font-mono tabular-nums">
+                <span>Sự cố chờ xử lý:</span>
+                <strong className="text-white">{unresolvedCount}</strong>
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-zinc-900 border border-zinc-800 font-mono">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isConnected ? 'bg-emerald-500' : 'bg-red-500'
+                }`}
+              />
+              <span className="text-zinc-300">
+                {isConnected ? 'Trực tuyến' : 'Mất kết nối'}
               </span>
             </div>
           </div>
         </div>
       </header>
 
-      {/* Main Content Dashboard */}
-      <main className="max-w-7xl w-full mx-auto p-4 sm:p-6 flex flex-col gap-5 flex-1">
-        {/* Banner cảnh báo khẩn cấp khi phát hiện té ngã */}
+      {/* Nội dung chính (2-Tier Operational Layout) */}
+      <main className="max-w-7xl w-full mx-auto p-4 sm:p-6 flex flex-col gap-4 flex-1">
+        {/* Thanh cảnh báo sự cố khẩn cấp (chỉ hiển thị khi phát hiện ngã) */}
         <AlertBanner
           status={status}
           anomalyScore={anomalyScore}
           threshold={threshold}
+          onAcknowledgeLatest={
+            latestAlert && !latestAlert.acknowledged
+              ? () => acknowledgeAlert(latestAlert.event_id)
+              : undefined
+          }
         />
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Cột trái (Chính): Video Live Stream & Telemetry Chart */}
-          <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-5">
+        {/* TẦNG 1: Giám sát trực tiếp (Camera + Biểu đồ) & Cột Thông số/Điều khiển */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* Cột Trái (8 cột): Màn hình Camera & Biểu đồ chuỗi thời gian */}
+          <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-4">
             <VideoPlayer
               frameUrl={frameUrl}
               telemetry={telemetry}
@@ -83,6 +109,7 @@ export default function Home() {
               cameraState={cameraState}
               cameraError={cameraError}
               fps={telemetry?.fps}
+              isSimulatingFall={isSimulatingFall}
               onRetryCamera={retryCamera}
               onSimulateFall={() => triggerFallSimulation(4.0)}
             />
@@ -95,60 +122,25 @@ export default function Home() {
             />
           </div>
 
-          {/* Cột phải: Thông số phần cứng & Trạng thái hệ thống */}
-          <div className="lg:col-span-5 xl:col-span-4 flex flex-col gap-5">
-            <MetricsHUD telemetry={telemetry} />
-
-            {/* Production Architecture Card */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col gap-3.5 shadow-lg">
-              <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
-                  <Server className="w-4 h-4 text-cyan-400" />
-                  <span>Quy Trình Xử Lý AIoT Biên</span>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-2.5 text-xs">
-                <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800/80 flex items-start gap-2.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-semibold text-slate-200 block">Tầng 1: Trích Xuất Khung Xương (YOLOv8-Pose)</span>
-                    <span className="text-slate-400 text-[11px]">Thu thập tại Edge, trích xuất 17 khớp xương và gửi tọa độ về Client vẽ Canvas.</span>
-                  </div>
-                </div>
-
-                <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800/80 flex items-start gap-2.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-semibold text-slate-200 block">Tầng 2: Mô Hình Chuỗi Thời Gian INT8 (ONNX)</span>
-                    <span className="text-slate-400 text-[11px]">Phân tích cửa sổ 30 frames (3.0s @ 10Hz) cho từng người độc lập.</span>
-                  </div>
-                </div>
-
-                <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800/80 flex items-start gap-2.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-semibold text-slate-200 block">Cảnh Báo & Lưu Trữ Claim-Check</span>
-                    <span className="text-slate-400 text-[11px]">Upload Snapshot trực tiếp lên MinIO và bắn metadata sự cố qua Kafka.</span>
-                  </div>
-                </div>
-              </div>
-            </div>
+          {/* Cột Phải (4 cột): Hiệu năng, Đổi mô hình AI & Danh sách người trong khung hình */}
+          <div className="lg:col-span-5 xl:col-span-4">
+            <MetricsHUD
+              telemetry={telemetry}
+              availableModels={availableModels}
+              isSwitchingModel={isSwitchingModel}
+              onSwitchModel={switchModel}
+            />
           </div>
         </div>
 
-        {/* Bảng Lịch Sử Sự Cố Té Ngã (Kafka Consumer -> PostgreSQL DB + MinIO Snapshots) */}
+        {/* TẦNG 2: Bảng quản lý nhật ký sự cố */}
         <EventLogsTable
           alerts={alerts}
           backendUrl={resolvedBackendUrl}
           onAcknowledge={acknowledgeAlert}
         />
       </main>
-
-      {/* Footer */}
-      <footer className="border-t border-slate-900 px-6 py-3 text-center text-xs text-slate-500">
-        AIoT Production System: Edge AI Fall Detection with Kafka Event Streaming, MinIO Object Storage & PostgreSQL
-      </footer>
     </div>
   );
 }
+
