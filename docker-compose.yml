@@ -19,10 +19,11 @@ services:
     restart: unless-stopped
     networks:
       - aiot-network
+    command: python edge_agent.py
     environment:
       - PYTHONUNBUFFERED=1
     volumes:
-      - ./edge:/app/edge
+      - ./edge:/app
     deploy:
       resources:
         limits:
@@ -48,9 +49,9 @@ services:
       - aiot-network
     ports:
       - "8000:8000"
-    command: uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     volumes:
-      - ./backend:/app/backend
+      - ./backend:/app
     environment:
       - PYTHONUNBUFFERED=1
       - DATABASE_URL=postgresql://aiot_user:aiot_secret@database:5432/aiot_db
