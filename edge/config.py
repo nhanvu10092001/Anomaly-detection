@@ -38,10 +38,18 @@ class EdgeSettings(BaseModel):
     DEBOUNCE_WINDOW: int
     DEBOUNCE_MIN: int
 
+    PERSON_GATE_MODEL_PATH: str = "backend/assets/checkpoints/person_gate_int8.onnx"
+    PERSON_GATE_THRESH: float = 0.35
+    PERSON_GATE_GRACE_SEC: float = 1.0
+
     POSE_MODEL_PATH: str
     POSE_CONF_THRESH: float
     POSE_IMGSZ: int
     POSE_DEVICE: str
+
+    TRACKER_MAX_AGE: int = 15
+    TRACKER_MIN_HITS: int = 1
+    TRACK_TTL_SEC: float = 3.0
 
     DEFAULT_ANOMALY_MODEL: str
     ANOMALY_MODELS: dict[str, dict]

@@ -35,11 +35,21 @@ video_source: null               # null = phát clip UR Fall; số (0) hoặc đ
 debounce_window: 5
 debounce_min: 3
 
-# Model 1 (Pose, ONNX INT8, chạy bằng ONNX Runtime CPU)
+# Stage 0: Person Presence Gate (Micro-CNN ONNX INT8 @ 128x128)
+person_gate_model_path: backend/assets/checkpoints/person_gate_int8.onnx
+person_gate_thresh: 0.35
+person_gate_grace_sec: 1.0
+
+# Stage 1A: Model 1 (Pose, ONNX INT8, chạy bằng ONNX Runtime CPU)
 pose_model_path: backend/assets/checkpoints/yolov8n-pose_int8.onnx
 pose_conf_thresh: 0.35
 pose_imgsz: 320
 pose_device: cpu
+
+# Stage 1B: Multi-Person Tracker (ByteTrack + Keypoint/Mid-Hip Association)
+tracker_max_age: 15
+tracker_min_hits: 1
+track_ttl_sec: 3.0
 
 # Model 2 (Anomaly AutoEncoder, chỉ chấp nhận ONNX INT8)
 # threshold được train_model2_pipeline.py tự cập nhật sau khi huấn luyện
@@ -49,12 +59,12 @@ anomaly_models:
     name: Supervised 1D-CNN Classifier INT8 (ONNX Runtime)
     path: backend/assets/checkpoints/supervised_classifier_int8.onnx
     size_str: 94.7 KB
-    threshold: 0.336667
+    threshold: 0.450000
   pruned_student:
     name: Pruned Student INT8 (ONNX Runtime)
     path: backend/assets/checkpoints/pruned_student_int8.onnx
     size_str: 43 KB
-    threshold: 0.096441
+    threshold: 0.066803
 
 # Clip UR Fall dùng làm camera giả lập (thư mục backend/assets/ur_fall_dataset)
 adl_clips: [adl-01-cam0.mp4, adl-02-cam0.mp4, adl-03-cam0.mp4, adl-04-cam0.mp4]

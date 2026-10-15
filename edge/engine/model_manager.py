@@ -46,17 +46,20 @@ class ModelManager:
 
     def infer_reconstruction(self, window_30x34: np.ndarray) -> tuple[float, float]:
         """
-        Thực hiện tái tạo chuỗi khung xương và tính Reconstruction MSE Loss bằng ONNX Runtime INT8:
-        - window_30x34: numpy array shape (30, 34)
-        - Trả về: (reconstruction_mse, latency_ms)
+        Suy luận điểm bất thường / xác suất té ngã bằng ONNX Runtime INT8:
+        - Nếu model là Supervised Classifier (output shape (1, 1)): trả về trực tiếp xác suất ngã p trong [0, 1].
+        - Nếu model là AutoEncoder (output shape (1, 30, 34)): trả về Reconstruction MSE Loss.
         """
         t0 = time.perf_counter()
         input_name = self.onnx_session.get_inputs()[0].name
         tensor_in = window_30x34[np.newaxis, ...].astype(np.float32)
-        recon_np = self.onnx_session.run(None, {input_name: tensor_in})[0].squeeze(0)
+        out = self.onnx_session.run(None, {input_name: tensor_in})[0]
+        latency_ms = (time.perf_counter() - t0) * 1000.0
 
-        latency_ms = (time.perf_counter() - t0) * 1000
-        # Tính MSE giữa chuỗi gốc và chuỗi tái tạo
+        if out.size == 1 or out.shape != tensor_in.shape:
+            return float(np.squeeze(out)), latency_ms
+
+        recon_np = out.squeeze(0)
         mse = float(np.mean((window_30x34 - recon_np) ** 2))
         return mse, latency_ms
 

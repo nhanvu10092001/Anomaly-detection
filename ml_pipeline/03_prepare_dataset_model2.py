@@ -1,10 +1,12 @@
 """
 Pipeline Step 3: Chuẩn bị Dataset cho Model 2 (Temporal Skeleton Anomaly Detection)
 - Tải bộ dữ liệu té ngã thực tế: UR Fall Detection (URFD) và Le2i Fall Dataset
-- Sử dụng Model 1 (YOLOv8-pose) ở độ phân giải imgsz=320 để trích xuất 17 keypoints
-- Chuẩn hóa bất biến không gian (Root-relative normalization & BBox scaling)
-- Cắt trượt chuỗi cử động (Sliding Window T=30 khung hình, 34 đặc trưng)
-- Thực hiện Augmentation (Lật ngang khung xương - Horizontal Flip)
+- Stage 0: Lọc nhanh các frame không có người bằng PersonPresenceGate (Model 0)
+- Stage 1A: Sử dụng Model 1 (YOLOv8-pose) ở độ phân giải imgsz=320 để phát hiện đa người (detect_multi)
+- Stage 1B: Định danh từng người qua thời gian bằng PersonTracker (ByteTrack + Keypoint/Mid-Hip Association)
+- Stage 2: Gom chuỗi đặc trưng chuẩn hóa (10 Hz) theo TỪNG TRACK ID riêng biệt, sau đó mới cắt cửa sổ
+  trượt (Sliding Window T=30 khung hình, 34 đặc trưng) để đảm bảo không bao giờ trộn lẫn 2 người khác nhau.
+- Thực hiện Augmentation (Lật ngang khung xương - Horizontal Flip kèm hoán đổi khớp trái/phải)
 - Lưu tập dữ liệu tổng hợp vào: ml_pipeline/data/dataset_le2i_mixed.npz
 """
 
@@ -12,15 +14,17 @@ import os
 import glob
 import time
 import argparse
+import urllib.request
 import numpy as np
 import cv2
 import torch
-import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 
 from backend.app.engine.pose_detector import PoseDetector
 from backend.app.engine.preprocessor import PosePreprocessor
+from backend.app.engine.person_gate import PersonPresenceGate
+from backend.app.engine.tracker import PersonTracker
 from backend.app.core.yaml_config import resolve_asset_path
+
 
 # =============================================================================
 # 1. HỖ TRỢ TẢI DỮ LIỆU URFALL & GROUND TRUTH
@@ -38,6 +42,7 @@ def download_urfall_groundtruth(dest_dir: str):
             print(f"⚠️ Lỗi khi tải nhãn URFD: {e}")
     return csv_path
 
+
 def parse_urfall_csv(csv_path: str):
     gt = {}
     if not os.path.exists(csv_path):
@@ -53,6 +58,7 @@ def parse_urfall_csv(csv_path: str):
                     gt[clip_id] = {}
                 gt[clip_id][frame_idx] = label
     return gt
+
 
 # =============================================================================
 # 2. HỖ TRỢ ĐỌC ANNOTATION LE2I
@@ -72,32 +78,60 @@ def parse_le2i_annotation(txt_path: str) -> list[tuple[int, int]]:
                 pass
     return falls
 
-def is_frame_falling(frame_idx: int, fall_ranges: list[tuple[int, int]]) -> int:
+
+def get_le2i_frame_state(frame_idx: int, fall_ranges: list[tuple[int, int]]) -> int:
+    """
+    Chuẩn hóa nhãn trạng thái từng frame của Le2i tương đồng với URFD:
+      -1 : NORMAL (trước khi ngã hoặc video hoàn toàn không có cú ngã)
+       0 : FALLING (đang trong quá trình ngã: start <= frame_idx <= end)
+       1 : FALLEN (đang nằm trên sàn sau khi ngã: end < frame_idx <= end + 75)
+       2 : POST_FALL_IGNORE (sau giai đoạn nằm sàn, bỏ qua không đưa vào tập Normal)
+    """
+    if not fall_ranges:
+        return -1
     for (start, end) in fall_ranges:
         if start <= frame_idx <= end:
+            return 0
+        if end < frame_idx <= end + 75:
             return 1
-    return 0
+        if frame_idx > end + 75:
+            return 2
+    return -1
+
+
+def is_frame_falling(frame_idx: int, fall_ranges: list[tuple[int, int]]) -> int:
+    state = get_le2i_frame_state(frame_idx, fall_ranges)
+    return 1 if state in (0, 1) else 0
+
 
 # =============================================================================
-# 3. TRÍCH XUẤT ĐẶC TRƯNG CHUNG TỪ VIDEO
+# 3. TRÍCH XUẤT ĐẶC TRƯNG THEO TỪNG NGƯỜI (STAGE 0 GATE -> STAGE 1 TRACKER)
 # =============================================================================
-def extract_video_features(
+def extract_video_features_by_track(
     video_path: str,
     detector: PoseDetector,
     preprocessor: PosePreprocessor,
-    target_fps: float = 10.0
-):
+    person_gate: PersonPresenceGate | None = None,
+    target_fps: float = 10.0,
+) -> dict[int, tuple[list[np.ndarray], list[int]]]:
+    """
+    Trích xuất chuỗi đặc trưng 10 Hz từ video, tách biệt hoàn toàn theo từng Track ID:
+    Trả về dict: { track_id: (list_of_34d_vectors, list_of_frame_indices) }
+    """
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
-        return [], []
+        return {}
 
     fps = cap.get(cv2.CAP_PROP_FPS)
     if fps <= 0 or np.isnan(fps):
         fps = 30.0
 
     target_interval = 1.0 / target_fps
-    feature_vectors = []
-    frame_indices = []
+    tracker = PersonTracker(max_age=15, min_hits=1)
+    if person_gate is not None and hasattr(person_gate, "reset"):
+        person_gate.reset()
+    tracks_data: dict[int, tuple[list[np.ndarray], list[int]]] = {}
+
     frame_idx = 0
     next_sample_time = 0.0
 
@@ -114,37 +148,286 @@ def extract_video_features(
             # UR Fall Dataset có kích thước 640x240 (nửa trái 320x240 là Depth, nửa phải 320x240 là RGB)
             h, w = frame.shape[:2]
             rgb_frame = frame[:, 320:] if (w == 640 and h == 240) else frame
-            kps, confs, bbox, _ = detector.detect(rgb_frame)
-            if kps is not None and confs is not None:
-                feat = preprocessor.normalize_frame(kps)
-                feature_vectors.append(feat)
-                frame_indices.append(frame_idx)
+
+            # Stage 0: Kiểm tra nhanh khung hình có người hay không
+            if person_gate is not None:
+                active_trks = any(t.time_since_update <= 3 for t in tracker._tracks)
+                allow, _, _ = person_gate.should_process_frame(
+                    rgb_frame,
+                    has_active_tracks=active_trks,
+                    now=current_time,
+                )
+                if not allow:
+                    for t in tracker._tracks:
+                        t.predict()
+                    tracker._tracks = [t for t in tracker._tracks if t.time_since_update <= tracker.max_age]
+                    continue
+
+            # Stage 1A: Phát hiện tất cả người trong frame
+            detections, _ = detector.detect_multi(rgb_frame)
+            # Stage 1B: Cập nhật Multi-Person Tracker
+            tracked_persons = tracker.update(detections)
+
+            for tp in tracked_persons:
+                feat = preprocessor.normalize_frame(tp.keypoints, tp.confidences)
+                if tp.track_id not in tracks_data:
+                    tracks_data[tp.track_id] = ([], [])
+                tracks_data[tp.track_id][0].append(feat)
+                tracks_data[tp.track_id][1].append(frame_idx)
 
     cap.release()
-    return feature_vectors, frame_indices
+    return tracks_data
+
+
+def _flip_window_34(w: np.ndarray) -> np.ndarray:
+    """Lật ngang cửa sổ (30, 34) và hoán đổi các cặp khớp đối xứng trái/phải."""
+    w_flip = w.reshape(-1, 17, 2).copy()
+    w_flip[:, :, 0] = -w_flip[:, :, 0]
+    for j1, j2 in [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16)]:
+        w_flip[:, [j1, j2], :] = w_flip[:, [j2, j1], :]
+    return w_flip.reshape(-1, 34).astype(np.float32)
+
+
+def _is_valid_fall_window(w: np.ndarray) -> bool:
+    """
+    Kiểm tra cửa sổ (30, 34) có thực sự chứa tư thế mất thăng bằng / ngã / nằm sàn hay không.
+    Loại bỏ:
+      1. Các Track ID nhiễu trên đồ vật nền (ghế, cây treo đồ đứng yên suốt video).
+      2. Các cửa sổ đầu cú ngã khi người vẫn đang đứng thẳng hoàn toàn trong phần lớn cửa sổ.
+      3. Các cửa sổ hậu cú ngã khi người đã đứng dậy hoàn toàn ở cuối cửa sổ.
+    """
+    if PosePreprocessor.is_upright_standing_window(w):
+        return False
+
+    pts = w.reshape(30, 17, 2)
+    sh_y = 0.5 * (pts[:, 5, 1] + pts[:, 6, 1])
+    sh_x = 0.5 * (pts[:, 5, 0] + pts[:, 6, 0])
+    head_y = np.mean(pts[:, 0:5, 1], axis=1)
+    ank_y = 0.5 * (pts[:, 15, 1] + pts[:, 16, 1])
+
+    # Frame không còn đứng thẳng khi vai hạ thấp, thân nghiêng ngang mạnh, đầu chúc xuống hoặc chân nằm ngang
+    non_upright = (sh_y > -0.68) | (np.abs(sh_x) > 0.40) | (head_y > -0.78) | (ank_y < 0.45)
+    if int(np.sum(non_upright)) < 6:
+        return False
+
+    # Nếu 8 frames cuối đã đứng thẳng hoàn toàn trở lại (đã đứng dậy sau khi ngã) -> không gán nhãn FALL
+    if (
+        int(np.sum(non_upright[-10:])) < 3
+        and float(np.median(sh_y[-8:])) < -0.82
+        and float(np.median(ank_y[-8:])) > 0.90
+    ):
+        return False
+
+    return True
+
+
+def _build_standing_webcam_augmentations(
+    upright_windows: list[np.ndarray],
+    num_samples: int = 3200,
+    seed: int = 42,
+) -> list[np.ndarray]:
+    """
+    Tạo các mẫu tăng cường (Augmentation) cho các tư thế SINH HOẠT BÌNH THƯỜNG (NORMAL):
+      0. Đứng thẳng / đứng yên có dao động tự nhiên nhỏ (micro-sway) trước camera.
+      1. Đứng hoặc ngồi xuống trước webcam bị khuất phần thân dưới (chân/đầu gối/hông chạm mép dưới ảnh).
+      2. Đứng vẫy tay / giơ tay / gãi đầu / cử động hai tay trong khi trục cơ thể vẫn đứng thẳng.
+      3. Ngồi xuống ghế (Standing-to-Sitting transition) & Đang ngồi trên ghế / sofa (ngồi thẳng, cúi nhẹ, ngả lưng).
+      4. Đứng trụ trên hai chân nhưng cúi gập thắt lưng nhặt đồ / buộc dây giày (Standing Waist-Bend).
+    """
+    rng = np.random.default_rng(seed)
+    augmented: list[np.ndarray] = []
+
+    if not upright_windows:
+        return augmented
+
+    t_axis = np.linspace(0.0, 2.0 * np.pi, 30, dtype=np.float32)
+    ramp = np.linspace(0.0, 1.0, 30, dtype=np.float32)
+
+    for i in range(num_samples):
+        base = upright_windows[int(rng.integers(0, len(upright_windows)))].reshape(30, 17, 2).copy()
+        mode = i % 5
+
+        if mode == 0:
+            # Mode 0: Đứng yên / nhích nhẹ tại chỗ (Standing still with subtle sway)
+            anchor = base[int(rng.integers(0, 30))].copy()
+            sway_x = float(rng.uniform(0.005, 0.04)) * np.sin(t_axis + float(rng.uniform(0, 3.14)))
+            sway_y = float(rng.uniform(0.003, 0.02)) * np.cos(t_axis + float(rng.uniform(0, 3.14)))
+            seq = np.repeat(anchor[np.newaxis, :, :], 30, axis=0)
+            seq[:, :, 0] += sway_x[:, np.newaxis]
+            seq[:, 0:11, 1] += sway_y[:, np.newaxis]
+            seq[:, 11:13, :] = np.array([[[-0.18, 0.0], [0.18, 0.0]]], dtype=np.float32)
+            knee_y = float(rng.uniform(0.60, 0.85))
+            ank_y = float(rng.uniform(1.18, 1.55))
+            seq[:, 13, 1] = knee_y
+            seq[:, 14, 1] = knee_y
+            seq[:, 15, 1] = ank_y
+            seq[:, 16, 1] = ank_y
+            seq += rng.normal(0.0, 0.012, size=seq.shape).astype(np.float32)
+
+        elif mode == 1:
+            # Mode 1: Đứng hoặc ngồi xuống trước Webcam (bán thân / góc máy gần)
+            seq = base.copy()
+            knee_y_target = float(rng.uniform(0.55, 0.78))
+            ank_y_target = float(rng.uniform(0.95, 1.48))
+            hip_l_x = seq[:, 11, 0]
+            hip_r_x = seq[:, 12, 0]
+            seq[:, 13, 0] = hip_l_x * 1.05 + rng.normal(0.0, 0.015, size=30).astype(np.float32)
+            seq[:, 14, 0] = hip_r_x * 1.05 + rng.normal(0.0, 0.015, size=30).astype(np.float32)
+            seq[:, 15, 0] = hip_l_x * 1.10 + rng.normal(0.0, 0.018, size=30).astype(np.float32)
+            seq[:, 16, 0] = hip_r_x * 1.10 + rng.normal(0.0, 0.018, size=30).astype(np.float32)
+            seq[:, 13, 1] = knee_y_target + rng.normal(0.0, 0.015, size=30).astype(np.float32)
+            seq[:, 14, 1] = knee_y_target + rng.normal(0.0, 0.015, size=30).astype(np.float32)
+            seq[:, 15, 1] = ank_y_target + rng.normal(0.0, 0.020, size=30).astype(np.float32)
+            seq[:, 16, 1] = ank_y_target + rng.normal(0.0, 0.020, size=30).astype(np.float32)
+
+        elif mode == 2:
+            # Mode 2: Đứng thẳng nhưng vẫy tay / giơ tay / cử động tay mạnh (Standing + Arm Movements)
+            seq = base.copy()
+            freq = float(rng.uniform(1.0, 2.5))
+            phase = float(rng.uniform(0.0, 2.0 * np.pi))
+            wave = np.sin(freq * t_axis + phase)
+            seq[:, 7, 0] = seq[:, 5, 0] - float(rng.uniform(0.15, 0.45))
+            seq[:, 8, 0] = seq[:, 6, 0] + float(rng.uniform(0.15, 0.45))
+            seq[:, 7, 1] = seq[:, 5, 1] + float(rng.uniform(-0.25, 0.45)) + 0.18 * wave
+            seq[:, 8, 1] = seq[:, 6, 1] + float(rng.uniform(-0.25, 0.45)) - 0.18 * wave
+            seq[:, 9, 0] = seq[:, 7, 0] + float(rng.uniform(-0.35, 0.35)) + 0.22 * wave
+            seq[:, 10, 0] = seq[:, 8, 0] + float(rng.uniform(-0.35, 0.35)) - 0.22 * wave
+            seq[:, 9, 1] = seq[:, 7, 1] + float(rng.uniform(-0.55, 0.35)) + 0.28 * wave
+            seq[:, 10, 1] = seq[:, 8, 1] + float(rng.uniform(-0.55, 0.35)) - 0.28 * wave
+
+        elif mode == 3:
+            # Mode 3: Ngồi xuống ghế (Sit-down transition) hoặc Đang ngồi trên ghế / sofa (Seated / Reclined)
+            anchor = base[int(rng.integers(0, 30))].copy()
+            seq = np.repeat(anchor[np.newaxis, :, :], 30, axis=0)
+            is_transition = (i % 2 == 0)
+            alpha = np.clip((ramp - float(rng.uniform(0.05, 0.25))) / float(rng.uniform(0.45, 0.70)), 0.0, 1.0) if is_transition else np.ones(30, dtype=np.float32)
+
+            sh_x_seat = float(rng.uniform(-0.55, 0.55))
+            sh_y_seat = -float(np.sqrt(max(1.0 - sh_x_seat * sh_x_seat, 0.15))) * float(rng.uniform(0.55, 1.0))
+            sh_y_curve = -0.98 * (1.0 - alpha) + sh_y_seat * alpha
+            sh_x_curve = 0.0 * (1.0 - alpha) + sh_x_seat * alpha
+            head_y_curve = sh_y_curve - float(rng.uniform(0.26, 0.48))
+
+            knee_x_seat = float(rng.uniform(-0.65, 0.65))
+            knee_y_seat = float(rng.uniform(-0.25, 0.55))
+            ank_x_seat = knee_x_seat + float(rng.uniform(-0.22, 0.22))
+            ank_y_seat = max(knee_y_seat + float(rng.uniform(0.45, 1.05)), float(rng.uniform(0.72, 1.45)))
+
+            for h_idx in range(5):
+                seq[:, h_idx, 0] = sh_x_curve + (h_idx - 2) * 0.03
+                seq[:, h_idx, 1] = head_y_curve
+            seq[:, 5, 0] = sh_x_curve - 0.22
+            seq[:, 6, 0] = sh_x_curve + 0.22
+            seq[:, 5, 1] = sh_y_curve
+            seq[:, 6, 1] = sh_y_curve
+            seq[:, 7, 0] = seq[:, 5, 0] - 0.10
+            seq[:, 8, 0] = seq[:, 6, 0] + 0.10
+            seq[:, 7, 1] = sh_y_curve + 0.38
+            seq[:, 8, 1] = sh_y_curve + 0.38
+            seq[:, 9, 0] = seq[:, 7, 0] + 0.12
+            seq[:, 10, 0] = seq[:, 8, 0] - 0.12
+            seq[:, 9, 1] = sh_y_curve + 0.65
+            seq[:, 10, 1] = sh_y_curve + 0.65
+            seq[:, 11, :] = [-0.18, 0.0]
+            seq[:, 12, :] = [0.18, 0.0]
+            seq[:, 13, 0] = -0.18 * (1.0 - alpha) + (knee_x_seat - 0.15) * alpha
+            seq[:, 14, 0] = 0.18 * (1.0 - alpha) + (knee_x_seat + 0.15) * alpha
+            seq[:, 13, 1] = 0.72 * (1.0 - alpha) + knee_y_seat * alpha
+            seq[:, 14, 1] = 0.72 * (1.0 - alpha) + knee_y_seat * alpha
+            seq[:, 15, 0] = -0.18 * (1.0 - alpha) + (ank_x_seat - 0.15) * alpha
+            seq[:, 16, 0] = 0.18 * (1.0 - alpha) + (ank_x_seat + 0.15) * alpha
+            seq[:, 15, 1] = 1.42 * (1.0 - alpha) + ank_y_seat * alpha
+            seq[:, 16, 1] = 1.42 * (1.0 - alpha) + ank_y_seat * alpha
+            seq += rng.normal(0.0, 0.018, size=seq.shape).astype(np.float32)
+
+        else:
+            # Mode 4: Đứng trụ trên hai chân nhưng cúi gập thắt lưng nhặt đồ / buộc dây giày (Standing Waist-Bend)
+            anchor = base[int(rng.integers(0, 30))].copy()
+            seq = np.repeat(anchor[np.newaxis, :, :], 30, axis=0)
+            bend_profile = (np.maximum(np.sin(np.pi * ramp), 0.0) ** 1.2).astype(np.float32) if (i % 2 == 0) else np.ones(30, dtype=np.float32)
+            sh_y_min = float(rng.uniform(-0.35, 0.12))
+            sh_x_bend = float(rng.uniform(-0.75, 0.75))
+            sh_y_curve = -0.96 * (1.0 - bend_profile) + sh_y_min * bend_profile
+            sh_x_curve = sh_x_bend * bend_profile
+            head_y_curve = sh_y_curve - float(rng.uniform(0.10, 0.32)) * (1.0 - 0.5 * bend_profile)
+
+            knee_y_val = float(rng.uniform(0.68, 1.25))
+            ank_y_val = knee_y_val + float(rng.uniform(0.65, 1.15))
+            leg_x_off = float(rng.uniform(-0.35, 0.35))
+
+            for h_idx in range(5):
+                seq[:, h_idx, 0] = sh_x_curve * 1.15 + (h_idx - 2) * 0.03
+                seq[:, h_idx, 1] = head_y_curve
+            seq[:, 5, 0] = sh_x_curve - 0.20
+            seq[:, 6, 0] = sh_x_curve + 0.20
+            seq[:, 5, 1] = sh_y_curve
+            seq[:, 6, 1] = sh_y_curve
+            seq[:, 7, 0] = sh_x_curve - 0.18
+            seq[:, 8, 0] = sh_x_curve + 0.18
+            seq[:, 7, 1] = sh_y_curve + 0.45
+            seq[:, 8, 1] = sh_y_curve + 0.45
+            seq[:, 9, 0] = sh_x_curve - 0.15
+            seq[:, 10, 0] = sh_x_curve + 0.15
+            seq[:, 9, 1] = sh_y_curve + 0.85
+            seq[:, 10, 1] = sh_y_curve + 0.85
+            seq[:, 11, :] = [-0.18, 0.0]
+            seq[:, 12, :] = [0.18, 0.0]
+            seq[:, 13, 0] = leg_x_off - 0.16
+            seq[:, 14, 0] = leg_x_off + 0.16
+            seq[:, 13, 1] = knee_y_val
+            seq[:, 14, 1] = knee_y_val
+            seq[:, 15, 0] = leg_x_off - 0.18
+            seq[:, 16, 0] = leg_x_off + 0.18
+            seq[:, 15, 1] = ank_y_val
+            seq[:, 16, 1] = ank_y_val
+            seq += rng.normal(0.0, 0.018, size=seq.shape).astype(np.float32)
+
+        w_aug = np.clip(seq.reshape(30, 34), -3.0, 3.0).astype(np.float32)
+        if PosePreprocessor.is_upright_standing_window(w_aug):
+            augmented.append(w_aug)
+
+    return augmented
+
+
+def extract_video_features(
+    video_path: str,
+    detector: PoseDetector,
+    preprocessor: PosePreprocessor,
+    target_fps: float = 10.0,
+):
+    """Hàm tương thích ngược trả về chuỗi của Track chính (dài nhất) trong video."""
+    tracks_data = extract_video_features_by_track(
+        video_path, detector, preprocessor, person_gate=None, target_fps=target_fps
+    )
+    if not tracks_data:
+        return [], []
+    best_tid = max(tracks_data.keys(), key=lambda tid: len(tracks_data[tid][0]))
+    return tracks_data[best_tid]
+
 
 # =============================================================================
-# 4. HÀM CHÍNH: TẠO HYBRID DATASET
+# 4. HÀM CHÍNH: TẠO HYBRID DATASET THEO TỪNG TRACK ID
 # =============================================================================
 def prepare_model2_dataset(
     urfall_dir: str = "backend/data/ur_fall_dataset",
     output_npz: str = "ml_pipeline/data/dataset_le2i_mixed.npz",
     model1_path: str = "backend/assets/checkpoints/yolov8n-pose.pt",
     imgsz: int = 320,
-    include_le2i: bool = True
+    include_le2i: bool = True,
 ):
     print("==========================================================================")
-    print("   [STEP 3] TRÍCH XUẤT DỮ LIỆU KEYPOINTS CHO MODEL 2 (ANOMALY DETECTOR)   ")
-    print(f"   Sử dụng Model 1 trích xuất tại độ phân giải: {imgsz}x{imgsz}          ")
+    print("   [STEP 3] TRÍCH XUẤT DỮ LIỆU KEYPOINTS THEO TỪNG TRACK ID CHO MODEL 2   ")
+    print(f"   Stage 0 Person Gate + Stage 1 Multi-Person Tracker (imgsz={imgsz})     ")
     print("==========================================================================\n")
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    person_gate = PersonPresenceGate(resolve_asset_path_fn=resolve_asset_path)
     detector = PoseDetector(
         model_path=model1_path,
         conf_thresh=0.25,
         device=device,
         imgsz=imgsz,
-        resolve_asset_path_fn=resolve_asset_path
+        resolve_asset_path_fn=resolve_asset_path,
     )
     preprocessor = PosePreprocessor(window_size=30)
 
@@ -152,37 +435,43 @@ def prepare_model2_dataset(
     csv_path = download_urfall_groundtruth(urfall_dir)
     urfall_gt = parse_urfall_csv(csv_path)
 
-    ur_train_normal, ur_val_normal, ur_test_normal = [], [], []
-    ur_val_fall, ur_test_fall = [], []
+    ur_train_normal = []
+    ur_test_fall = []
 
     ur_files = sorted(glob.glob(os.path.join(urfall_dir, "*.mp4")))
-    print(f"-> Tìm thấy {len(ur_files)} clips trong {urfall_dir}. Bắt đầu trích xuất URFD...")
+    print(f"-> Tìm thấy {len(ur_files)} clips trong {urfall_dir}. Bắt đầu trích xuất URFD theo từng Track ID...")
 
     for vpath in ur_files:
         base_name = os.path.splitext(os.path.basename(vpath))[0]
-        feats, frames = extract_video_features(vpath, detector, preprocessor)
-        if len(feats) < 30:
-            continue
-
+        tracks_data = extract_video_features_by_track(
+            vpath, detector, preprocessor, person_gate=person_gate
+        )
         clip_id = base_name.replace("-cam0", "").replace("-cam1", "")
         gt_dict = urfall_gt.get(clip_id, {})
 
-        # Phân loại sliding window
-        for i in range(0, len(feats) - 30 + 1, 2):
-            w = np.array(feats[i : i + 30])
-            lbls = [gt_dict.get(f, -1) for f in frames[i : i + 30]]
+        for tid, (feats, frames) in tracks_data.items():
+            if len(feats) < 30:
+                continue
 
-            # Nếu 100% là Normal (-1)
-            if all(l == -1 for l in lbls):
-                ur_train_normal.append(w)
-                # Augmentation: Flip ngang + hoán đổi cặp khớp trái/phải COCO
-                w_flip = w.reshape(-1, 17, 2).copy()
-                w_flip[:, :, 0] = -w_flip[:, :, 0]
-                for j1, j2 in [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16)]:
-                    w_flip[:, [j1, j2], :] = w_flip[:, [j2, j1], :]
-                ur_train_normal.append(w_flip.reshape(-1, 34))
-            elif sum(1 for l in lbls if l in (0, 1)) >= 10:
-                ur_test_fall.append(w)
+            # Phân loại sliding window trên chuỗi của riêng Track ID này
+            is_adl_clip = base_name.startswith("adl-")
+            win_step = 1 if is_adl_clip else 2
+            for i in range(0, len(feats) - 30 + 1, win_step):
+                w = np.array(feats[i : i + 30], dtype=np.float32)
+                lbls = [gt_dict.get(f, -1) for f in frames[i : i + 30]]
+                w_flip_34 = _flip_window_34(w)
+
+                # Nếu 100% là Normal (-1)
+                if all(l == -1 for l in lbls):
+                    ur_train_normal.append(w)
+                    ur_train_normal.append(w_flip_34)
+                    if is_adl_clip:
+                        for sc_aug in (0.94, 1.06):
+                            ur_train_normal.append(np.clip(w * sc_aug, -3.0, 3.0).astype(np.float32))
+                            ur_train_normal.append(np.clip(w_flip_34 * sc_aug, -3.0, 3.0).astype(np.float32))
+                elif sum(1 for l in lbls if l in (0, 1)) >= 8 and _is_valid_fall_window(w):
+                    ur_test_fall.append(w)
+                    ur_test_fall.append(w_flip_34)
 
     print(f"✓ Trích xuất URFD hoàn tất: {len(ur_train_normal)} Normal | {len(ur_test_fall)} Fall windows.")
 
@@ -191,11 +480,14 @@ def prepare_model2_dataset(
     if include_le2i:
         try:
             import kagglehub
+
             print("\n-> Đang tải/xác thực Le2i Fall Dataset từ KaggleHub...")
             le2i_path = kagglehub.dataset_download("tuyenldvn/falldataset-imvia")
-            le2i_vids = glob.glob(os.path.join(le2i_path, "**", "*.avi"), recursive=True) + \
-                        glob.glob(os.path.join(le2i_path, "**", "*.mp4"), recursive=True)
-            print(f"-> Tìm thấy {len(le2i_vids)} videos Le2i. Bắt đầu trích xuất...")
+            le2i_vids = sorted(
+                glob.glob(os.path.join(le2i_path, "**", "*.avi"), recursive=True)
+                + glob.glob(os.path.join(le2i_path, "**", "*.mp4"), recursive=True)
+            )
+            print(f"-> Tìm thấy {len(le2i_vids)} videos Le2i. Bắt đầu trích xuất theo từng Track ID...")
 
             for idx, vpath in enumerate(le2i_vids, 1):
                 parent = os.path.dirname(os.path.dirname(vpath))
@@ -205,33 +497,59 @@ def prepare_model2_dataset(
                 txt = txt1 if os.path.exists(txt1) else (txt2 if os.path.exists(txt2) else "")
 
                 falls = parse_le2i_annotation(txt)
-                feats, frames = extract_video_features(vpath, detector, preprocessor)
-                if len(feats) < 30:
+                # Bỏ qua các thư mục Le2i không có file annotation (Lecture_room, Office)
+                # để tránh việc video có người ngã nhưng falls=[] làm gán nhầm nhãn NORMAL (-1)
+                if not falls:
                     continue
 
-                for i in range(0, len(feats) - 30 + 1, 2):
-                    w = np.array(feats[i : i + 30])
-                    f_lbls = [is_frame_falling(f, falls) for f in frames[i : i + 30]]
-                    if sum(f_lbls) == 0:
-                        le2i_normal.append(w)
-                    elif sum(f_lbls) >= 4:
-                        le2i_fall.append(w)
+                tracks_data = extract_video_features_by_track(
+                    vpath, detector, preprocessor, person_gate=person_gate
+                )
+
+                for tid, (feats, frames) in tracks_data.items():
+                    if len(feats) < 30:
+                        continue
+                    for i in range(0, len(feats) - 30 + 1, 2):
+                        w = np.array(feats[i : i + 30], dtype=np.float32)
+                        s_lbls = [get_le2i_frame_state(f, falls) for f in frames[i : i + 30]]
+                        # Chỉ nhận là NORMAL khi cả 30 frames đều trước cú ngã (-1)
+                        if all(s == -1 for s in s_lbls):
+                            pts = w.reshape(30, 17, 2)
+                            sh_y = 0.5 * (pts[:, 5, 1] + pts[:, 6, 1])
+                            ank_y = 0.5 * (pts[:, 15, 1] + pts[:, 16, 1])
+                            # Tránh trường hợp annotation đánh dấu trễ khi người đã ngã nằm sàn
+                            if int(np.sum((sh_y > -0.45) & (ank_y < 0.35))) < 5:
+                                le2i_normal.append(w)
+                                le2i_normal.append(_flip_window_34(w))
+                        elif sum(1 for s in s_lbls if s in (0, 1)) >= 8 and _is_valid_fall_window(w):
+                            le2i_fall.append(w)
+                            le2i_fall.append(_flip_window_34(w))
 
                 if idx % 20 == 0 or idx == len(le2i_vids):
                     print(f"   [{idx}/{len(le2i_vids)}] Le2i Normal: {len(le2i_normal)} | Fall: {len(le2i_fall)}")
         except Exception as e:
             print(f"⚠️ Bỏ qua Le2i do lỗi: {e}")
 
-    # 3. Tổng hợp và lưu file NPZ
-    all_normal = ur_train_normal + le2i_normal
+    # 3. Bổ sung Standing / Webcam Partial-Body / Arm-Waving Normal Augmentations
+    base_normal = ur_train_normal + le2i_normal
+    upright_pool = [w for w in base_normal if PosePreprocessor.is_upright_standing_window(w)]
+    standing_aug = _build_standing_webcam_augmentations(
+        upright_pool, num_samples=max(1600, int(len(base_normal) * 0.30))
+    )
+    print(
+        f"-> Đã tạo thêm {len(standing_aug)} mẫu Standing / Webcam Partial-Body / Arm-Waving Normal Augmentations."
+    )
+
+    # 4. Tổng hợp và lưu file NPZ
+    all_normal = base_normal + standing_aug
     all_fall = ur_test_fall + le2i_fall
 
+    rng = np.random.default_rng(42)
     x_norm = np.array(all_normal, dtype=np.float32)
     x_fall = np.array(all_fall, dtype=np.float32)
-    np.random.shuffle(x_norm)
-    np.random.shuffle(x_fall)
+    rng.shuffle(x_norm)
+    rng.shuffle(x_fall)
 
-    # Chia train/val/test
     n_total = len(x_norm)
     n_train = int(n_total * 0.7)
     n_val = int(n_total * 0.15)
@@ -243,14 +561,15 @@ def prepare_model2_dataset(
         x_val_normal=x_norm[n_train : n_train + n_val],
         x_test_normal=x_norm[n_train + n_val :],
         x_val_fall=x_fall[: int(len(x_fall) * 0.2)],
-        x_test_fall=x_fall[int(len(x_fall) * 0.2) :]
+        x_test_fall=x_fall[int(len(x_fall) * 0.2) :],
     )
 
     print("\n==========================================================================")
     print(f"✓ ĐÃ LƯU BỘ DỮ LIỆU TỔNG HỢP MODEL 2 THÀNH CÔNG TẠI: {output_npz}")
     print(f"  - Normal Train: {n_train:,} | Val: {n_val:,} | Test: {n_total - n_train - n_val:,}")
-    print(f"  - Fall Test:    {len(x_fall):,}")
+    print(f"  - Fall Total:   {len(x_fall):,} (Val: {int(len(x_fall) * 0.2):,} | Test: {len(x_fall) - int(len(x_fall) * 0.2):,})")
     print("==========================================================================\n")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -264,5 +583,6 @@ if __name__ == "__main__":
         urfall_dir=args.urfall_dir,
         output_npz=args.output,
         imgsz=args.imgsz,
-        include_le2i=not args.no_le2i
+        include_le2i=not args.no_le2i,
     )
+

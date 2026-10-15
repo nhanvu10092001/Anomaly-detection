@@ -24,10 +24,10 @@ def sync_threshold_to_edge():
 
     match = re.search(r"anomaly_models:\n(?:  .*(?:\n|$))*", content)
     if match:
-        anomaly_block = match.group(0)
+        anomaly_block = match.group(0).rstrip("\n") + "\n\n"
         with open(edge_cfg, "r", encoding="utf-8") as f:
             edge_content = f.read()
-        edge_content = re.sub(r"anomaly_models:\n(?:  .*(?:\n|$))*", anomaly_block, edge_content)
+        edge_content = re.sub(r"anomaly_models:\n(?:  .*(?:\n|$))*\n*", anomaly_block, edge_content)
         with open(edge_cfg, "w", encoding="utf-8") as f:
             f.write(edge_content)
         print("✓ Đã đồng bộ tự động Threshold sang edge/config.yaml!")

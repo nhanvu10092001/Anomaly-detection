@@ -1,228 +1,196 @@
-# Edge AIoT Anomaly Detection System (Fall Detection)
+# Edge AIoT Multi-Person Fall Detection System — Technical Guide (`CLAUDE.md`)
 
-Dự án đồ án môn học AIoT: Hệ thống phát hiện bất thường (té ngã) thời gian thực chạy trên Edge Device (giả lập trên PC), xây dựng theo kiến trúc End-to-End từ tự động hóa dữ liệu, nén mô hình (Distillation, Pruning, Quantization) đến phát luồng suy luận thời gian thực qua WebSocket lên Dashboard Next.js.
+Dự án đồ án môn học AIoT: Hệ thống phát hiện té ngã đa người (**Multi-Person Fall Detection**) thời gian thực chạy trên thiết bị biên (**Edge Device**), xây dựng theo kiến trúc **End-to-End 3 tầng (3-Stage Cascaded Pipeline)** từ tự động hóa dữ liệu, nén mô hình sâu (**Knowledge Distillation, Pruning, Quantization INT8**) đến truyền phát luồng suy luận thời gian thực qua **WebSockets, Apache Kafka (KRaft), MinIO, PostgreSQL 16, Prometheus/Grafana** và **Dashboard Next.js 16**.
 
 ---
 
-## 1. Kiến trúc tổng thể (System Architecture)
+## 1. Kiến trúc tổng thể (3-Stage Multi-Person Architecture)
 
-Hệ thống hoạt động theo mô hình 2 tầng (Two-stage Pose-based Anomaly Detection):
-- **Tầng 1 (Spatial Pose Estimation):** Trích xuất 17 điểm khớp xương người (keypoints: đầu, vai, khuỷu tay, cổ tay, hông, đầu gối, mắt cá) từ video frames bằng `YOLOv8-pose` (pre-trained / optimized).
-- **Tầng 2 (Temporal Skeleton Anomaly Detection):** Đưa chuỗi tọa độ khớp xương chuẩn hóa qua cửa sổ trượt $T$ frames (ví dụ $T=30-60$, tương đương 1-2 giây) vào mạng **AutoEncoder** (Temporal 1D-CNN hoặc GRU AutoEncoder) được huấn luyện trên dữ liệu hoạt động bình thường (Normal Activities: đi lại, ngồi, cúi người, đứng dậy). Khi té ngã xảy ra, sai số tái tạo (Reconstruction Error / MSE) tăng vọt vượt ngưỡng $\rightarrow$ Kích hoạt cảnh báo `FALL_DETECTED`.
+Hệ thống suy luận cốt lõi (`InferencePipeline` tại `backend/app/engine/pipeline.py` và `edge/engine/pipeline.py`) hoạt động theo mô hình **3 tầng nối tiếp (3-Stage Cascaded Pipeline)** và **bắt buộc suy luận bằng ONNX Runtime INT8 trên CPU**:
 
-### Luồng dữ liệu thời gian thực (Real-time Pipeline)
+### Stage 0: Person Presence Gate (`PersonPresenceGate` — `person_gate.py`)
+- **Mục tiêu:** Kiểm tra cực nhanh xem khung hình camera hiện tại có người hay là phòng trống trước khi kích hoạt mạng Pose nặng hơn.
+- **Kiến trúc (`ml_pipeline/models/architectures/person_gate_cnn.py`):** Mạng **Micro Depthwise-Separable 2D-CNN (`PersonPresenceCNN`)** nhận ảnh RGB kích thước `128x128` chuẩn hóa về `[0, 1]`.
+- **Triển khai Runtime:** File `backend/assets/checkpoints/person_gate_int8.onnx` (~53.8 KB, độ trễ CPU **< 0.8 ms/frame**).
+- **Cơ chế Hysteresis / Grace Period (`person_gate_grace_sec = 1.0s`):**
+  - Nếu xác suất `prob >= person_gate_thresh` (`0.35`), cổng mở và gia hạn `gate_open_until = now + 1.0s`.
+  - Nếu `prob < 0.35` nhưng đang có người được theo dõi (`has_active_tracks == True`) hoặc vẫn trong thời gian `gate_open_until`, cổng vẫn giữ mở để không làm đứt chuỗi 30 frames khi người ngã nhanh gây nhòe ảnh (motion blur).
+  - Nếu phòng thực sự trống: **Bỏ qua toàn bộ Stage 1 và Stage 2**, trả về frame kèm banner `STAGE 0 GATE: NO PERSON` và giảm tải CPU về gần 0%.
+
+### Stage 1: Multi-Person Pose Estimation & Tracking (`pose_detector.py` + `tracker.py`)
+- **Stage 1A — Multi-Person Pose Estimation (`PoseDetector.detect_multi`):**
+  - Sử dụng mô hình `yolov8n-pose_int8.onnx` (**3.48 MB**, đã chưng cất tri thức từ Teacher `ViTPose-Huge` / `YOLOv8m-pose` và lượng tử hóa INT8 ở chuẩn `imgsz=320`).
+  - Phát hiện **tất cả người** trong khung hình, trích xuất 17 khớp xương chuẩn COCO `(x, y, conf)` và Bounding Box `[x1, y1, x2, y2]`.
+  - **Khử nhiễu & Khử box lồng nhau (`_suppress_duplicate_detections`):** Loại bỏ các box giả trên đồ vật (ghế, giá treo đồ) thiếu các khớp cốt lõi và gộp các bounding box lồng nhau trên cùng một người khi người đó cúi gập hoặc nằm ngang dưới sàn.
+- **Stage 1B — Multi-Person Pose Tracker (`PersonTracker`):**
+  - Áp dụng **ByteTrack 2-Stage Matching** (ghép nhóm detections có độ tự tin cao `>= 0.35` trước, nhóm độ tự tin thấp `>= 0.15` sau) bằng thuật toán **Hungarian (`scipy.optimize.linear_sum_assignment`)**.
+  - **Hàm chi phí kết hợp (Composite Pose-Aware Cost Matrix):**
+    $$\text{Cost} = 0.30 \cdot (1 - \text{IoU}) + 0.40 \cdot \min(1.5, d_{\text{mid-hip}}) + 0.30 \cdot \min(1.5, d_{\text{keypoints}})$$
+    Nhờ ưu tiên khoảng cách tâm hông (`Mid-Hip`) và 17 khớp xương cùng dự đoán vận tốc mượt EMA và cơ chế **coasting 2 frames**, `PersonTracker` giữ nguyên mã định danh `Track ID #1, #2, ..., #N` ngay cả khi người bị ngã làm tỷ lệ khung hình đổi đột ngột từ đứng dọc sang nằm ngang.
+
+### Stage 2: Per-Person Temporal Skeleton Fall Detection (`preprocessor.py` + `model_manager.py` + `pipeline.py`)
+- **Quản lý trạng thái độc lập theo từng người (`PersonTrackState`):**
+  - Mỗi `track_id` trong `pipeline.person_states[track_id]` có một bộ đệm vòng **Ring Buffer 30 frames** riêng biệt, bộ lọc chống nhiễu **Debounce (`debounce_window=5, debounce_min=3`)** riêng và thời gian sống `track_ttl_sec = 3.0s`.
+  - **Lấy mẫu định thời 10 Hz (`frame_interval_sec = 0.1s`):** Dù camera chạy ở 25–60 FPS, mỗi `PersonTrackState` chỉ nạp keypoints vào buffer mỗi $\Delta t \ge 100\text{ms}$ (dung sai 15ms cho timer jitter). Nhờ vậy, cửa sổ `30 frames` luôn đại diện chính xác cho **3.0 giây chuyển động thực tế** (bao phủ trọn vẹn 3 pha: *mất thăng bằng $\rightarrow$ va chạm sàn $\rightarrow$ nằm bất động*).
+- **Tiền xử lý giải phẫu học & Kiểm tra sinh cơ học (`PosePreprocessor`):**
+  - **Khôi phục khớp khuất/cắt mép (`normalize_frame`):** Tự động nội suy giải phẫu học cho các khớp vai, hông, gối, cổ chân khi người đứng quá gần webcam hoặc ngồi xuống bị mép khung hình cắt khuất, tránh hiện tượng sinh gai nhiễu `-3.0`.
+  - **Chuẩn hóa bất biến vị trí & khoảng cách:** Dịch tâm về điểm giữa hông (`mid_hip`), chia tỷ lệ cho chiều dài thân (`torso_size = ||mid_shoulder - mid_hip||`), cắt ngưỡng trong `[-3.0, +3.0]` để tạo vector `34` chiều $\rightarrow$ cửa sổ trượt có kích thước `[1, 30, 34]`.
+  - **Kiểm tra sinh cơ học (`compute_upright_posture_factor`):** Phân tích hình học xương trên cửa sổ 30 frames để nhận diện 3 nhóm tư thế bình thường: (1) Đứng/đi bộ (`frm_standing`), (2) Ngồi ghế/ngả lưng sofa (`frm_sitting`), (3) Đứng trụ vững trên 2 chân nhưng cúi gập thắt lưng nhặt đồ (`frm_bending_on_legs`). Nếu thuộc tư thế bình thường ổn định, điểm bất thường được nhân hệ số suy giảm `0.05..0.08` để triệt tiêu cảnh báo giả (False Positive).
+- **2 Kiến trúc Model 2 ONNX INT8 (Hỗ trợ Hot-Swap qua `ModelManager`):**
+  1. `supervised_classifier` *(Mặc định)*: **Supervised 1D-CNN Binary Classifier (`supervised_classifier_int8.onnx`, 94.7 KB, threshold `0.45`)** xuất trực tiếp xác suất ngã $p \in [0, 1]$.
+  2. `pruned_student`: **Pruned Student 1D-CNN AutoEncoder (`pruned_student_int8.onnx`, 43.0 KB, threshold `0.066803`)** được chưng cất (Knowledge Distillation) từ Teacher Bi-GRU / ST-Transformer, cắt tỉa 25% trọng số (L1 Pruning) và lượng tử hóa INT8, xuất sai số tái tạo MSE.
+
+---
+
+## 2. Sơ đồ luồng dữ liệu Microservices (Real-time Dataflow)
+
+```text
+[ Physical Camera / RTSP / Browser Webcam / UR Fall RealVideoClipPlayer ]
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│             EDGE AI NODE (Container: edge-device | 2 CPU, 2GB RAM)      │
+│                                                                         │
+│  [Stage 0: PersonPresenceGate INT8 (128x128, 53.8 KB, <0.8 ms)]         │
+│       ├── Không có người ──► Skip Stage 1 & 2 (Idle Mode)               │
+│       └── Có người / Grace Hold                                         │
+│                ▼                                                        │
+│  [Stage 1A: YOLOv8n-pose INT8 (320x320)] + [Stage 1B: PersonTracker]    │
+│                │  (Danh sách TrackedPerson: ID #1, #2, ..., #N)         │
+│                ▼                                                        │
+│  [Stage 2: Per-Person 30-frame Buffer @ 10Hz + Model 2 ONNX INT8]       │
+│                │                                                        │
+│     ┌──────────┼───────────────────────────────┐                        │
+│     ▼          ▼                               ▼                        │
+│  [Local]   [WebSocket Relay]             [Apache Kafka & MinIO]         │
+│  Siren &   /ws/edge-feed/{id}            • Topic: aiot.telemetry        │
+│  GPIO      (JPEG + Telemetry)            • Topic: aiot.alerts           │
+│  Alarm         │                         • Bucket: fall-snapshots       │
+└────────────────┼───────────────────────────────┼────────────────────────┘
+                 │                               │
+                 ▼                               ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                CENTRAL BACKEND SERVER (FastAPI :8000)                   │
+│                                                                         │
+│  • WebSocket Hub: /ws/video, /ws/telemetry, /ws/alerts, /ws/webcam-feed │
+│  • MJPEG Stream:  /api/video-feed                                       │
+│  • REST APIs:     /api/models, /api/models/switch, /api/simulate-fall   │
+│                   /api/events, /api/events/stats, /api/events/{id}/ack  │
+│  • Persistence:   PostgreSQL 16 (fall_events) + MinIO Snapshot URLs     │
+│  • Observability: Prometheus /metrics ──► Grafana Dashboard (:3001)     │
+└──────────────────────────────────┬──────────────────────────────────────┘
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│               FRONTEND DASHBOARD (Next.js 16 :3000)                     │
+│                                                                         │
+│  • Live Video Canvas (Edge Stream / Local Sim / Live Browser Webcam)    │
+│  • Multi-Person Skeleton Overlay (ID #k, Status, Per-Person Score)      │
+│  • Instant Fall Alert Banner + Audio Siren + Event Log & Acknowledge    │
+│  • Real-time Telemetry Chart (Score vs Threshold) & Stage 0/1/2 HUD     │
+│  • Dynamic Model Switcher (Supervised Classifier INT8 ↔ Pruned AE INT8) │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
-[ Camera / RTSP / Video File ]
-             │
-             ▼
-┌────────────────────────────────────────────────────────┐
-│            BACKEND EDGE ENGINE (FastAPI / Python)       │
-│                                                        │
-│  [Frame Grabber & Queue]                               │
-│             │                                          │
-│             ▼                                          │
-│  [Stage 1: Optimized Pose Estimator (YOLOv8-pose)]     │
-│             │ (17 keypoints: x, y, confidence)         │
-│             ▼                                          │
-│  [Feature Normalization & 30-frame Sliding Buffer]     │
-│             │ (Tensor shape: 1 x 30 x 34)              │
-│             ▼                                          │
-│  [Stage 2: Skeleton Anomaly AutoEncoder]               │
-│             │ (Calculate Reconstruction Error)         │
-│             ▼                                          │
-│  [Decision Engine: Normal vs Fall Detected]            │
-│             │                                          │
-│             ▼                                          │
-│  [Metrics Collector: Latency (ms), FPS, Anomaly Score] │
-│             │                                          │
-│      ┌──────┴─────────────────────────────────┐        │
-│      │ WebSocket Binary: JPEG Frame           │        │
-│      │ WebSocket JSON: Telemetry & Status     │        │
-└──────┴──────────────────┬─────────────────────┴────────┘
-                          │ Dual-channel WebSockets
-                          ▼
-┌────────────────────────────────────────────────────────┐
-│               FRONTEND DASHBOARD (Next.js)             │
-│                                                        │
-│  - Live Canvas Video Stream (Bounding Box + Skeleton)  │
-│  - Instant Fall Alert Indicator (Flash Red + Audio)    │
-│  - Live Telemetry Charts (Anomaly Score vs Threshold)  │
-│  - Performance HUD (FPS, Latency Tầng 1 / Tầng 2)       │
-│  - Model Switcher Panel (Base vs Distilled vs INT8)    │
-└────────────────────────────────────────────────────────┘
-```
 
 ---
 
-## 2. Danh sách tính năng chính (Feature List)
+## 3. Quy tắc kỹ thuật & Ràng buộc bất biến (Critical Invariants & Pitfalls)
 
-### Feature 1: Automated Data Collection & Ingestion (Tự động thu thập dữ liệu)
-- **Dataset Downloader & Parser:** Script tự động tải và tổ chức các dataset té ngã công khai (UR Fall Detection, Le2i, hoặc UP-Fall).
-- **Webcam Ingestion & Auto-recorder:** Module thu thập dữ liệu hoạt động bình thường (Normal) từ webcam cục bộ, hỗ trợ gắn tag tự động và tạo kho dữ liệu tùy chỉnh.
+Khi chỉnh sửa mã nguồn trong dự án này, **bắt buộc tuân thủ các quy tắc sau**:
 
-### Feature 2: Automated Data Preprocessing (Tự động tiền xử lý dữ liệu)
-- **Keypoint Extractor:** Chạy Pose Model trên toàn bộ các video clips, trích xuất 17 tọa độ keypoints $(x, y, conf)$ cho từng frame.
-- **Normalization Engine:** Chuẩn hóa tọa độ tương đối theo tâm hông (root joint) và kích thước bounding box người để mô hình bất biến với vị trí người đứng xa/gần camera.
-- **Sliding Window Slicer:** Cắt dữ liệu liên tục thành các khối tensor trượt kích thước $[T, 17, 2]$ (mặc định $T=30$ frames) và lưu ra định dạng nén tối ưu (`.npz` / `.parquet`).
-
-### Feature 3: Anomaly Detection Model Training (Huấn luyện mô hình)
-- **Teacher Model (Heavy & Accurate):** Mô hình Temporal AutoEncoder lớn (ví dụ: Bi-GRU hoặc 1D-ResNet AutoEncoder nhiều kênh) đóng vai trò làm Teacher cho quá trình Knowledge Distillation.
-- **Student Model (Lightweight for Edge):** Mô hình Compact 1D-CNN AutoEncoder nhỏ gọn, tối ưu số lượng tham số để tính toán cực nhanh trên CPU/Edge.
-- **Unsupervised Anomaly Metric:** Huấn luyện hoàn toàn trên dữ liệu hoạt động bình thường (Normal activities). Ngưỡng cảnh báo (Threshold) được tính toán tự động dựa trên phân phối percentile (95th - 99th percentile) của validation loss.
-
-### Feature 4: Model Compression & Optimization Suite (Nén & Tối ưu hóa mô hình)
-- **Knowledge Distillation (KD):** Huấn luyện mô hình Student học đặc trưng tiềm ẩn (latent representations) và đầu ra tái tạo từ Teacher Model.
-- **Model Pruning:** 
-  - Structured & Unstructured Pruning trên mạng AutoEncoder và Pose model nhằm giảm bớt trọng số (weights) dư thừa.
-  - Fine-tuning sau pruning để giữ vững độ chính xác.
-- **Quantization:**
-  - Export mô hình sang ONNX Runtime / PyTorch.
-  - Hỗ trợ Post-Training Quantization (PTQ): Chuyển đổi FP32 $\rightarrow$ FP16 và INT8.
-  - Benchmark Matrix: So sánh định lượng giữa các phiên bản (Base FP32, Distilled, Pruned, INT8 Quantized) về: kích thước file (MB), lượng RAM tiêu thụ, độ trễ suy luận (ms), và FPS.
-
-### Feature 5: Real-time Edge Inference Engine (Backend FastAPI)
-- **Dual WebSocket Streaming:**
-  - `/ws/video`: Truyền stream frame ảnh JPEG nén theo thời gian thực (với overlay skeleton & bbox tùy chọn).
-  - `/ws/telemetry`: Truyền gói tin JSON chứa số liệu hiệu năng (`fps`, `latency_ms`, `stage1_ms`, `stage2_ms`, `anomaly_score`, `threshold`, `status`).
-- **Dynamic Model Switcher API:** Cho phép client gửi lệnh đổi mô hình đang chạy (Base FP32 $\leftrightarrow$ Distilled $\leftrightarrow$ INT8) ngay lúc đang stream mà không cần restart server, giúp demo trực quan sự thay đổi FPS và Latency.
-- **Fall Event Logger:** Tự động chụp và lưu lại ảnh/clip ngắn lúc xảy ra cú ngã kèm timestamp.
-
-### Feature 6: Next.js Edge AIoT Dashboard (Frontend)
-- **Live Stream Viewport:** Hiển thị video trực tiếp từ WebSocket trên HTML5 Canvas.
-- **Alarm System:** Khi nhận tín hiệu `FALL_DETECTED`, viền màn hình chuyển sang màu đỏ nhấp nháy, hiển thị popup cảnh báo khẩn cấp và chuông báo động.
-- **Real-time Telemetry Charts:** Đồ thị động hiển thị diễn biến Anomaly Score so với đường ngưỡng (Threshold Line).
-- **Edge Benchmark Panel:** Bảng điều khiển chọn mô hình (Base / Distilled / Pruned / INT8) và theo dõi trực quan các thông số FPS, Latency (ms) phản hồi từ Edge.
+1. **Ràng buộc chỉ dùng ONNX INT8 lúc Runtime (`ModelManager`):**
+   - `ModelManager.load_model()` kiểm tra nghiêm ngặt hậu tố `.onnx` và chuỗi `int8` trong tên file. Tuyệt đối không nạp mô hình `.pt` hoặc `FP32` trong luồng suy luận thời gian thực.
+2. **Đồng bộ giữa `backend/app/engine/` và `edge/engine/`:**
+   - Thư mục `backend/app/engine/` và `edge/engine/` chứa các module tương ứng (`person_gate.py`, `pose_detector.py`, `tracker.py`, `preprocessor.py`, `model_manager.py`, `pipeline.py`). Khi nâng cấp thuật toán ở `backend/app/engine/`, cần cập nhật đồng bộ sang `edge/engine/` và cả 2 file cấu hình `backend/config.yaml`, `edge/config.yaml`.
+3. **Chuẩn hóa độ phân giải `imgsz=320` xuyên suốt:**
+   - Stage 1 (`YOLOv8n-pose`) luôn chạy ở `imgsz=320` từ khâu trích xuất dữ liệu huấn luyện (`03_prepare_dataset_model2.py`) đến suy luận thực tế (`backend/config.yaml` & `edge/config.yaml`). Không tự ý đổi sang `640` để tránh lệch phân phối keypoints và làm sai ngưỡng Threshold.
+4. **Chuẩn tần số lấy mẫu 10 Hz (`frame_interval_sec = 0.1s`) & Cửa sổ 30 frames (3.0 giây):**
+   - Mọi trạng thái `PersonTrackState` chỉ đẩy vector chuẩn hóa vào buffer khi `(now - st.last_sample_time) >= (self.frame_interval_sec - 0.015)`.
+   - Trong `RealVideoClipPlayer`, video clip có FPS gốc (ví dụ 30 FPS) được nhảy bước `step = max(1, round(clip_fps / 10.0))` để phát đúng tốc độ thời gian thực 1x ở tần số 10 Hz.
+5. **Tương thích ngược với bộ Unit Tests:**
+   - `InferencePipeline` duy trì cả trạng thái đa người (`self.person_states: dict[int, PersonTrackState]`) lẫn các thuộc tính đơn người (`self.buffer`, `self.last_sample_time`, `self.last_anomaly_score`, `self.last_is_fall`) và hỗ trợ cả `pose_detector.detect_multi()` lẫn `MagicMock` chỉ định nghĩa `pose_detector.detect()`. Mọi thay đổi trong `pipeline.py` phải vượt qua toàn bộ `pytest backend/tests edge/tests`.
 
 ---
 
-## 3. Phân rã công việc chi tiết (Granular Task Breakdown)
+## 4. Hướng dẫn vận hành & Các câu lệnh thường dùng
 
-### Phase 1: Thiết lập môi trường & Cấu trúc dự án
-- [x] **Task 1.1:** Khởi tạo cấu trúc thư mục chuẩn cho Backend (Python) và Frontend (Next.js).
-- [x] **Task 1.2:** Thiết lập môi trường Python (`requirements.txt` / virtualenv) với PyTorch, OpenCV, Ultralytics, FastAPI, Uvicorn, ONNX Runtime, SciPy, Scikit-learn.
-- [x] **Task 1.3:** Khởi tạo dự án Next.js (App Router, TailwindCSS, Lucide icons, Canvas API).
-
-### Phase 2: Pipeline tự động thu thập & tiền xử lý dữ liệu
-- [x] **Task 2.1:** Viết script tự động tải dữ liệu mẫu (hoặc sinh tập video tổng hợp fall/normal từ dataset public như UR Fall / Le2i).
-- [x] **Task 2.2:** Viết công cụ quay/thu thập video trực tiếp từ Webcam (`record_normal_data.py`) để bổ sung dữ liệu môi trường thực tế.
-- [x] **Task 2.3:** Xây dựng module trích xuất Pose Keypoints tự động: Chạy YOLOv8-pose trên video, lưu mảng tọa độ 17 khớp xương.
-- [x] **Task 2.4:** Xây dựng module chuẩn hóa (Normalization) tọa độ và trượt cửa sổ (Sliding Window $T=30$), lưu thành file `.npz` chia tập `train_normal`, `val_normal`, `test_fall`.
-
-### Phase 3: Huấn luyện mô hình Anomaly Detection
-- [x] **Task 3.1:** Thiết kế kiến trúc Teacher Model (Temporal AutoEncoder phức tạp hơn).
-- [x] **Task 3.2:** Thiết kế kiến trúc Student Model (Compact 1D-CNN AutoEncoder siêu nhẹ).
-- [x] **Task 3.3:** Viết training loop cho Teacher Model trên tập `train_normal`, tính hàm mất mát Reconstruction MSE Loss và xác định ngưỡng Anomaly Threshold trên tập validation.
-- [x] **Task 3.4:** Đánh giá độ chính xác (Precision, Recall, F1-Score, ROC-AUC) trên tập kiểm thử chứa cả hành vi bình thường và té ngã.
-
-### Phase 4: Bộ công cụ nén mô hình (Distillation, Pruning, Quantization)
-- [x] **Task 4.1:** Triển khai **Knowledge Distillation**: Huấn luyện Student Model bắt chước Teacher Model thông qua loss kết hợp (Reconstruction Loss + Latent/Output Distillation Loss).
-- [x] **Task 4.2:** Triển khai **Pruning**: Cắt tỉa weights/channels của Student Model, đánh giá và fine-tune phục hồi accuracy.
-- [x] **Task 4.3:** Triển khai **Quantization**: Export sang ONNX format và thực hiện Post-Training Quantization (FP32 $\rightarrow$ FP16 và INT8).
-- [x] **Task 4.4:** Xây dựng script benchmark tự động: Xuất bảng so sánh chi tiết giữa 4 phiên bản mô hình (Base FP32, Distilled, Pruned, INT8) về kích thước file, RAM, Latency và F1-score.
-
-### Phase 5: Xây dựng Edge Inference Engine (FastAPI Backend)
-- [x] **Task 5.1:** Xây dựng `InferencePipeline` class: Tải mô hình, quản lý sliding buffer 30 frames, thực hiện tiền xử lý và suy luận thời gian thực.
-- [x] **Task 5.2:** Xây dựng cơ chế Dynamic Model Switcher cho phép hoán đổi checkpoint/runtime (PyTorch vs ONNX INT8) ngay trong lúc chạy.
-- [x] **Task 5.3:** Cấu hình FastAPI WebSockets:
-  - Endpoint `/ws/video`: stream binary frames (JPEG).
-  - Endpoint `/ws/telemetry`: stream JSON metrics (FPS, Latency, Score, Status).
-  - REST API `/api/models`: danh sách mô hình và API chuyển đổi mô hình đang active.
-
-### Phase 6: Xây dựng Dashboard Frontend (Next.js)
-- [x] **Task 6.1:** Xây dựng layout Edge AIoT Dashboard (Giao diện Dark Mode phong cách công nghiệp/IoT).
-- [x] **Task 6.2:** Kết nối WebSocket Video Stream hiển thị lên HTML5 Canvas với độ trễ tối thiểu.
-- [x] **Task 6.3:** Kết nối WebSocket Telemetry hiển thị biểu đồ realtime Anomaly Score (dùng Recharts hoặc Canvas) với đường ngưỡng cảnh báo.
-- [x] **Task 6.4:** Xây dựng hệ thống cảnh báo té ngã (Banner đỏ nhấp nháy, âm thanh bip cảnh báo, lịch sử log sự kiện ngã).
-- [x] **Task 6.5:** Xây dựng bảng điều khiển chuyển đổi Model (Base FP32 / Distilled / Pruned / INT8) và thẻ so sánh hiệu năng trực tiếp (FPS counter, Latency breakdown).
-
-### Phase 7: Tích hợp hệ thống, Kiểm thử End-to-End & Đóng gói
-- [x] **Task 7.1:** Kiểm thử End-to-End từ Webcam máy tính đến Dashboard Next.js.
-- [x] **Task 7.2:** Mô phỏng kịch bản té ngã và sinh hoạt bình thường để kiểm tra ngưỡng phát hiện và tỉ lệ cảnh báo sai (False Positive).
-- [x] **Task 7.3:** Viết tài liệu hướng dẫn chạy (Run guide) và xuất báo cáo biểu đồ hiệu năng để phục vụ báo cáo đồ án.
-
-### Phase 8: Multi-Container Production Docker Stack & Apache Kafka
-- [x] **Task 8.1:** Đóng gói Container `edge-device` với cấu hình giới hạn phần cứng nghiêm ngặt (`cpus: 2.0`, `memory: 2048M`) mô phỏng Edge SBC.
-- [x] **Task 8.2:** Đóng gói Container `backend` (FastAPI Central Server).
-- [x] **Task 8.3:** Đóng gói Container `frontend` (Next.js multi-stage build).
-- [x] **Task 8.4:** Tích hợp `database` (PostgreSQL 16) lưu cấu hình thiết bị và lịch sử báo động.
-- [x] **Task 8.5:** Tích hợp `file-storage` (MinIO S3-compatible) lưu trữ video clips và snapshots lúc té ngã.
-- [x] **Task 8.6:** Tích hợp **Apache Kafka (KRaft mode)** (`message-queue:9092`) cho message streaming thời gian thực (topics: `aiot.telemetry`, `aiot.alerts`).
-- [x] **Task 8.7:** Tích hợp **Kafka UI Dashboard** (`http://localhost:8085`) để theo dõi trực quan các topics, partitions và messages.
-- [x] **Task 8.8:** Điều phối toàn bộ qua file `docker-compose.yml`.
-
----
-
-## 4. Hướng dẫn khởi chạy hệ thống (Quickstart Guide)
-
-### Cách 1: Khởi chạy bằng Docker Compose (Khuyên dùng cho đồ án thực tế)
-Khởi chạy toàn bộ hệ thống gồm 7 containers (Edge Device với giới hạn tài nguyên, Backend, Frontend, Postgres, MinIO, Apache Kafka, Kafka-UI):
+### 4.1. Khởi chạy toàn bộ 9 Containers bằng Docker Compose
 ```bash
+# Khởi chạy toàn bộ stack (Edge, Backend, Frontend, Postgres, MinIO, Kafka, Kafka-UI, Prometheus, Grafana)
 docker compose up -d --build
-```
-Truy cập các dịch vụ:
-- **Frontend Dashboard:** [http://localhost:3000](http://localhost:3000)
-- **Backend API Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
-- **Kafka Web UI:** [http://localhost:8085](http://localhost:8085) (Xem trực tiếp các topics `aiot.telemetry`, `aiot.alerts`)
-- **MinIO Storage Console:** [http://localhost:9001](http://localhost:9001) (User: `minioadmin` / Pass: `minioadmin`)
-- **PostgreSQL Database:** `localhost:5432` (`aiot_db` / `aiot_user` / `aiot_secret`)
-- **Apache Kafka Broker:** `localhost:9092`
 
-Xem logs phát luồng của Edge Device:
-```bash
+# Xem log của thiết bị biên
 docker compose logs -f edge-device
-```
 
-Dừng toàn bộ hệ thống:
-```bash
+# Dừng hệ thống
 docker compose down
 ```
+- **Frontend Dashboard:** `http://localhost:3000`
+- **Backend API & Docs:** `http://localhost:8000/docs`
+- **Grafana Monitoring:** `http://localhost:3001` (`admin` / `admin`)
+- **Prometheus:** `http://localhost:9090`
+- **Kafka Web UI:** `http://localhost:8085`
+- **MinIO Console:** `http://localhost:9001` (`minioadmin` / `minioadmin`)
+- **PostgreSQL 16:** `localhost:5432` (`aiot_db` / `aiot_user` / `aiot_secret`)
 
-### Cấu hình (Config) theo service
-- `backend/config.yaml`: Backend + toàn bộ inference (đường dẫn Pose ONNX INT8, registry `anomaly_models` kèm `threshold`, `default_anomaly_model`, debounce, clip UR Fall, `video_source`). Edge cũng đọc file này vì dùng chung engine `backend/app/engine`.
-- `edge/config.yaml`: Edge Agent (device_id, Kafka, MinIO, relay WebSocket, cooldown, audio alarm). Giá trị mặc định là hostname Docker.
-- Biến môi trường trùng tên key (viết hoa, vd `KAFKA_BOOTSTRAP_SERVERS=localhost:9092`) ghi đè YAML; đổi file bằng `BACKEND_CONFIG` / `EDGE_CONFIG`. Loader: `backend/app/core/yaml_config.py`.
-- Chỉ suy luận bằng ONNX INT8 (Pose `yolov8n-pose_int8.onnx` + Anomaly `*_int8.onnx`), không dùng `.pt` lúc runtime. `train_model2_pipeline.py` tự ghi threshold mới vào `backend/config.yaml`; `backend/models/convert_all_to_onnx.py` export + quantize Teacher/Distilled/Pruned.
+### 4.2. Khởi chạy cục bộ & Chạy kiểm thử (Local Development & Testing)
+```bash
+# 1. Chạy Backend FastAPI
+PYTHONPATH=. backend/.venv/bin/uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
 
-### Cách 2: Khởi chạy thủ công trực tiếp trên máy (Local Development)
-1. **Khởi chạy Backend:**
-   ```bash
-   PYTHONPATH=. backend/.venv/bin/uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
-   ```
-2. **Khởi chạy Frontend Dashboard:**
-   ```bash
-   cd frontend && npm run dev
-   ```
-   Mở trình duyệt tại [http://localhost:3000](http://localhost:3000).
+# 2. Chạy Edge Agent độc lập (tùy chọn)
+PYTHONPATH=. backend/.venv/bin/python -m edge
 
-3. **Chạy lại Benchmark hiệu năng:**
-   ```bash
-   PYTHONPATH=. backend/.venv/bin/python backend/models/benchmark.py
-   ```
+# 3. Chạy Frontend Next.js
+cd frontend && npm run dev
 
-4. **Quy trình Huấn luyện Toàn diện 2 Models (Đồng bộ Resolution 320x320 & 10 Hz Sampling):**
-   Thay vì chạy nhiều script rải rác, toàn bộ quy trình training đã được gộp gọn thành các file Pipeline theo đúng trình tự tại thư mục `ml_pipeline/`. Hãy chạy bằng python của môi trường ảo:
-   ```bash
-   # Bước 1: Tải/chuẩn bị dataset COCO-Pose cho Model 1
-   PYTHONPATH=. backend/.venv/bin/python ml_pipeline/01_prepare_dataset_model1.py
-   
-   # Bước 2: Huấn luyện, đánh giá và nén Model 1 (ONNX INT8 ở imgsz=320)
-   PYTHONPATH=. backend/.venv/bin/python ml_pipeline/02_train_model1_pose.py
-   
-   # Bước 3: Tải/trích xuất dữ liệu URFD & Le2i thành dataset 3D cho Model 2 (Lấy mẫu chuẩn 10 Hz, cửa sổ 30 frames = 3.0s)
-   PYTHONPATH=. backend/.venv/bin/python ml_pipeline/03_prepare_dataset_model2.py
-   
-   # (Tùy chọn) Kiểm tra trực quan hóa nhãn dataset thành video MP4 stick-figure 10 FPS
-   PYTHONPATH=. backend/.venv/bin/python ml_pipeline/visualize_dataset.py
-   
-   # Bước 4: Huấn luyện Teacher Bi-GRU, Distill, Prune, Quantize Model 2 Anomaly AutoEncoder
-   PYTHONPATH=. backend/.venv/bin/python ml_pipeline/04_train_model2_anomaly.py
-   
-   # Bước 5 (Khuyên dùng): Huấn luyện Supervised 1D-CNN Binary Classifier (Accuracy 97.8%, F1 94.6%, INT8 94.7 KB)
-   PYTHONPATH=. backend/.venv/bin/python ml_pipeline/05_train_model2_supervised_classifier.py
-   ```
-   Lưu ý (pitfalls):
-   - **Tần số lấy mẫu 10 Hz & Cửa sổ 3.0s:** Model 2 nhận tensor $[1, 30, 34]$ tương đương chính xác 3.0 giây chuyển động thực tế (10 frames/giây = 1 frame mỗi 100ms), bao quát đầy đủ 3 pha: mất thăng bằng $\rightarrow$ tiếp đất $\rightarrow$ nằm yên.
-   - **Time-gated Ring Buffer:** Camera hiển thị trên WebSocket mượt mà ở 30-60 FPS, nhưng pipeline chỉ nạp keypoints vào buffer sau mỗi $\Delta t \ge 100\text{ms}$ để không bị co cụm cửa sổ thời gian. Trình phát clip giả lập `RealVideoClipPlayer` tự động nhảy `step = max(1, round(fps / 10.0))` frames để phát đúng tốc độ thực 1x.
-   - Toàn bộ pipeline bắt buộc dùng chuẩn `imgsz=320` xuyên suốt từ khâu huấn luyện, trích xuất dữ liệu đến suy luận (để tránh suy luận bị upscale ngầm gây sai lệch Threshold).
-   - Cả `04_train_model2_anomaly.py` và `05_train_model2_supervised_classifier.py` đều tự động tính toán Threshold tối ưu và tự động ghi đè đồng bộ vào cả 2 file `backend/config.yaml` và `edge/config.yaml`.
-   - Nhãn window (`classify_window`): normal = 100% frame `-1`; fall = ≥4 frame ngã/nằm đối với Le2i hoặc ≥10 frame đối với URFD và có chuyển tiếp. Train/val/test chia **theo video**.
+# 4. Chạy toàn bộ Unit & Integration Tests
+PYTHONPATH=. backend/.venv/bin/pytest backend/tests edge/tests -v
+```
+
+### 4.3. Quy trình Huấn luyện, Nén mô hình & Trực quan hóa (`ml_pipeline/`)
+Toàn bộ các bước trong `ml_pipeline/` được đánh số theo đúng thứ tự thực thi:
+```bash
+# Bước 0: Huấn luyện & xuất ONNX INT8 cho Stage 0 Person Presence Gate (128x128)
+PYTHONPATH=. backend/.venv/bin/python ml_pipeline/00_train_model0_person_gate.py
+
+# Bước 1: Chuẩn bị dataset COCO-Pose cho Stage 1
+PYTHONPATH=. backend/.venv/bin/python ml_pipeline/01_prepare_dataset_model1.py
+
+# Bước 2: Huấn luyện, Distillation và nén INT8 cho Stage 1 YOLOv8n-pose (imgsz=320)
+PYTHONPATH=. backend/.venv/bin/python ml_pipeline/02_train_model1_pose.py
+
+# Bước 3: Trích xuất keypoints 10 Hz (cửa sổ 30 frames = 3.0s) từ URFD & Le2i cho Stage 2
+PYTHONPATH=. backend/.venv/bin/python ml_pipeline/03_prepare_dataset_model2.py
+
+# Bước 4: Huấn luyện Teacher -> Distill Student -> Prune 25% -> Quantize INT8 (AutoEncoder)
+PYTHONPATH=. backend/.venv/bin/python ml_pipeline/04_train_model2_anomaly.py
+
+# Bước 5: Huấn luyện & Quantize INT8 cho Supervised 1D-CNN Binary Classifier
+PYTHONPATH=. backend/.venv/bin/python ml_pipeline/05_train_model2_supervised_classifier.py
+
+# Trực quan hóa dữ liệu huấn luyện (Side-by-Side HUD) & xuất video demo 3 tầng đa người
+PYTHONPATH=. backend/.venv/bin/python ml_pipeline/visualize_dataset.py
+
+# Chạy đánh giá Benchmark & báo cáo lượng tử hóa
+PYTHONPATH=. backend/.venv/bin/python ml_pipeline/models/benchmark.py
+PYTHONPATH=. backend/.venv/bin/python ml_pipeline/models/evaluate_quantization_comparison.py
+```
+
+---
+
+## 5. Cấu hình hệ thống (`backend/config.yaml` & `edge/config.yaml`)
+
+- **Cơ chế nạp cấu hình (`backend/app/core/yaml_config.py` & `edge/yaml_config.py`):**
+  - Mọi khóa cấu hình trong YAML đều có thể bị ghi đè bởi biến môi trường trùng tên viết hoa (ví dụ: `KAFKA_BOOTSTRAP_SERVERS`, `DATABASE_URL`, `MINIO_ENDPOINT`, `VIDEO_SOURCE`).
+  - Có thể chỉ định đường dẫn file cấu hình tùy chỉnh qua biến môi trường `BACKEND_CONFIG` hoặc `EDGE_CONFIG`.
+- **Các tham số suy luận quan trọng:**
+  - `sliding_window_size: 30` — Độ dài cửa sổ trượt (30 mẫu = 3.0 giây ở tần số 10 Hz).
+  - `frame_interval_sec: 0.1` — Chu kỳ lấy mẫu 10 Hz (100ms).
+  - `debounce_window: 5`, `debounce_min: 3` — Báo động khi có ít nhất 3/5 lần suy luận gần nhất vượt ngưỡng.
+  - `person_gate_model_path: backend/assets/checkpoints/person_gate_int8.onnx` — Đường dẫn Model 0.
+  - `person_gate_thresh: 0.35`, `person_gate_grace_sec: 1.0` — Ngưỡng và thời gian giữ cổng Stage 0.
+  - `pose_model_path: backend/assets/checkpoints/yolov8n-pose_int8.onnx`, `pose_imgsz: 320` — Cấu hình Model 1.
+  - `tracker_max_age: 15`, `tracker_min_hits: 1`, `track_ttl_sec: 3.0` — Cấu hình bộ theo dõi đa người Stage 1B.
+  - `default_anomaly_model: supervised_classifier` — Model 2 mặc định khi khởi động.
+  - `anomaly_models` — Registry chứa danh sách các mô hình ONNX INT8 (`supervised_classifier`, `pruned_student`) kèm `path`, `size_str`, và `threshold`.

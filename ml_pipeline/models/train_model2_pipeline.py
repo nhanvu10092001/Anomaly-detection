@@ -32,7 +32,7 @@ def find_best_threshold(err_normal: np.ndarray, err_fall: np.ndarray | None = No
     """
     if err_fall is not None and len(err_fall) > 0:
         beta2 = 0.5 ** 2
-        percentiles = np.linspace(95.0, 99.5, 100)
+        percentiles = np.linspace(97.5, 99.7, 100)
         best_thresh = float(np.percentile(err_normal, 99.0))
         best_score = -1.0
         for p in percentiles:
@@ -351,9 +351,10 @@ def run_pipeline(
         model_output=onnx_int8_path,
         weight_type=QuantType.QInt8
     )
-    # Lưu thêm alias st_student_int8.onnx
+    # Lưu thêm alias st_student_int8.onnx và pruned_student_int8.onnx (dùng trong config.yaml)
     import shutil
     shutil.copy2(onnx_int8_path, os.path.join(output_dir, "st_student_int8.onnx"))
+    shutil.copy2(onnx_int8_path, os.path.join(output_dir, "pruned_student_int8.onnx"))
 
     size_teacher_kb = os.path.getsize(teacher_ckpt) / 1024
     size_int8_kb = os.path.getsize(onnx_int8_path) / 1024
@@ -396,7 +397,7 @@ def run_pipeline(
     print("==========================================================================\n")
 
     # Cập nhật thresholds mới vào backend/config.yaml
-    update_model_manager_thresholds(teacher_thresh, distill_thresh, pruned_thresh, int8_thresh)
+    update_model_manager_thresholds(teacher_thresh, distill_thresh, int8_thresh, int8_thresh)
 
 def update_model_manager_thresholds(th_t, th_d, th_p, th_i8):
     """Cập nhật ngưỡng mới vào backend/config.yaml (mục anomaly_models), giữ nguyên comment."""
@@ -407,7 +408,7 @@ def update_model_manager_thresholds(th_t, th_d, th_p, th_i8):
     with open(cfg_path, "r", encoding="utf-8") as f:
         content = f.read()
 
-    for key, val in (("teacher_big", th_t), ("distilled_student", th_d), ("pruned_student", th_p), ("int8_quantized", th_i8)):
+    for key, val in (("teacher_big", th_t), ("distilled_student", th_d), ("pruned_student", th_i8), ("int8_quantized", th_i8)):
         content = re.sub(rf'(\n  {key}:\n(?:    .*\n)*?    threshold:\s*)([0-9.]+)', rf'\g<1>{val:.6f}', content)
 
     with open(cfg_path, "w", encoding="utf-8") as f:
