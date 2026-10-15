@@ -1,11 +1,46 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, func
 from app.db.session import get_db
 from app.db.models import FallEvent
 from app.domain.schemas import PaginatedFallEvents, FallEventStats, AcknowledgeResponse
+from app.infrastructure import save_snapshot_bytes, load_snapshot_bytes
 
 router = APIRouter(prefix="/api/events", tags=["Fall Events"])
+
+
+@router.post("/snapshots/{snapshot_key}")
+async def upload_snapshot(snapshot_key: str, request: Request):
+    """
+    Claim-Check Endpoint: Nhận trực tiếp ảnh Snapshot JPEG nhị phân từ thiết bị Edge
+    và lưu vào MinIO Object Storage (tránh nhồi Base64 vào Kafka message).
+    """
+    body = await request.body()
+    if not body:
+        raise HTTPException(status_code=400, detail="Snapshot rỗng")
+    snapshot_url = save_snapshot_bytes(snapshot_key, body)
+    return {
+        "success": True,
+        "snapshot_key": snapshot_key,
+        "snapshot_url": snapshot_url,
+    }
+
+
+@router.get("/snapshots/{snapshot_key}")
+async def get_snapshot(snapshot_key: str):
+    """
+    Proxy phục vụ ảnh Snapshot từ MinIO Object Storage cho trình duyệt (FE),
+    giúp hoạt động ổn định trong cả Docker network lẫn môi trường Local/LAN.
+    """
+    data = load_snapshot_bytes(snapshot_key)
+    if not data:
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh snapshot trên MinIO")
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=604800"},
+    )
+
 
 @router.get("", response_model=PaginatedFallEvents)
 async def get_fall_events(
@@ -57,7 +92,6 @@ async def acknowledge_event(event_id: str, db: AsyncSession = Depends(get_db)):
     event = res.scalar_one_or_none()
 
     if not event:
-        # Thử tìm theo primary key id
         try:
             query_id = select(FallEvent).where(FallEvent.id == int(event_id))
             res_id = await db.execute(query_id)

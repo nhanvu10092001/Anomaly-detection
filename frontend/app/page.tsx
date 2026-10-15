@@ -19,8 +19,10 @@ export default function Home() {
     cameraState,
     cameraError,
     retryCamera,
+    triggerFallSimulation,
     alerts,
-    acknowledgeAlert
+    acknowledgeAlert,
+    backendUrl: resolvedBackendUrl
   } = useWebSocketStream(backendUrl);
 
   const status = telemetry?.status ?? 'NORMAL';
@@ -75,12 +77,14 @@ export default function Home() {
           <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-5">
             <VideoPlayer
               frameUrl={frameUrl}
+              telemetry={telemetry}
               status={status}
               isConnected={isConnected}
               cameraState={cameraState}
               cameraError={cameraError}
               fps={telemetry?.fps}
               onRetryCamera={retryCamera}
+              onSimulateFall={() => triggerFallSimulation(4.0)}
             />
 
             <TelemetryChart
@@ -109,23 +113,23 @@ export default function Home() {
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <div>
                     <span className="font-semibold text-slate-200 block">Tầng 1: Trích Xuất Khung Xương (YOLOv8-Pose)</span>
-                    <span className="text-slate-400 text-[11px]">Nhận diện 17 điểm khớp xương người với độ chính xác cao.</span>
+                    <span className="text-slate-400 text-[11px]">Thu thập tại Edge, trích xuất 17 khớp xương và gửi tọa độ về Client vẽ Canvas.</span>
                   </div>
                 </div>
 
                 <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800/80 flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-semibold text-slate-200 block">Tầng 2: Anomaly AutoEncoder INT8 (ONNX)</span>
-                    <span className="text-slate-400 text-[11px]">Phát hiện bất thường theo sai số tái tạo trên cửa sổ 30 frame.</span>
+                    <span className="font-semibold text-slate-200 block">Tầng 2: Mô Hình Chuỗi Thời Gian INT8 (ONNX)</span>
+                    <span className="text-slate-400 text-[11px]">Phân tích cửa sổ 30 frames (3.0s @ 10Hz) cho từng người độc lập.</span>
                   </div>
                 </div>
 
                 <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800/80 flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-semibold text-slate-200 block">Cảnh Báo & Lưu Trữ Sự Cố</span>
-                    <span className="text-slate-400 text-[11px]">Cảnh báo trên dashboard và lưu ảnh snapshot lên MinIO.</span>
+                    <span className="font-semibold text-slate-200 block">Cảnh Báo & Lưu Trữ Claim-Check</span>
+                    <span className="text-slate-400 text-[11px]">Upload Snapshot trực tiếp lên MinIO và bắn metadata sự cố qua Kafka.</span>
                   </div>
                 </div>
               </div>
@@ -136,6 +140,7 @@ export default function Home() {
         {/* Bảng Lịch Sử Sự Cố Té Ngã (Kafka Consumer -> PostgreSQL DB + MinIO Snapshots) */}
         <EventLogsTable
           alerts={alerts}
+          backendUrl={resolvedBackendUrl}
           onAcknowledge={acknowledgeAlert}
         />
       </main>

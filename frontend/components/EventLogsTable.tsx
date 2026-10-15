@@ -6,10 +6,23 @@ import { FallAlert } from '@/hooks/useWebSocketStream';
 
 interface EventLogsTableProps {
   alerts: FallAlert[];
+  backendUrl?: string;
   onAcknowledge: (eventId: string) => void;
 }
 
-export default function EventLogsTable({ alerts, onAcknowledge }: EventLogsTableProps) {
+function resolveSnapshotUrl(url: string | undefined, backendUrl: string): string {
+  if (!url) return '';
+  if (url.startsWith('/')) {
+    return `${backendUrl.replace(/\/$/, '')}${url}`;
+  }
+  return url;
+}
+
+export default function EventLogsTable({
+  alerts,
+  backendUrl = 'http://localhost:8000',
+  onAcknowledge
+}: EventLogsTableProps) {
   const [selectedSnapshot, setSelectedSnapshot] = useState<string | null>(null);
 
   return (
@@ -62,6 +75,7 @@ export default function EventLogsTable({ alerts, onAcknowledge }: EventLogsTable
                   minute: '2-digit',
                   second: '2-digit'
                 });
+                const resolvedSnap = resolveSnapshotUrl(item.snapshot_url, backendUrl);
 
                 return (
                   <tr key={item.event_id} className="hover:bg-slate-800/30 transition-colors">
@@ -77,17 +91,17 @@ export default function EventLogsTable({ alerts, onAcknowledge }: EventLogsTable
                       <span className="text-slate-500 text-[10px] ml-1">(&gt; {item.threshold.toFixed(4)})</span>
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-400">
-                      {item.model_used || 'student_int8'}
+                      {item.model_used || 'supervised_classifier'}
                     </td>
                     <td className="py-3 px-4">
-                      {item.snapshot_url ? (
+                      {resolvedSnap ? (
                         <div
                           className="relative w-16 h-12 rounded overflow-hidden cursor-pointer border border-slate-700 hover:border-cyan-500 transition-colors"
-                          onClick={() => setSelectedSnapshot(item.snapshot_url)}
+                          onClick={() => setSelectedSnapshot(resolvedSnap)}
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
-                            src={item.snapshot_url}
+                            src={resolvedSnap}
                             alt="Snapshot"
                             className="object-cover w-full h-full"
                           />

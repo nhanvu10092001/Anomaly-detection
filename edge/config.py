@@ -22,6 +22,7 @@ class EdgeSettings(BaseModel):
     KAFKA_TOPIC_COMMANDS: str
 
     FRAME_INTERVAL_SEC: float
+    TELEMETRY_KAFKA_INTERVAL_SEC: float = 5.0
     ALERT_COOLDOWN_SEC: float
     RECONNECT_DELAY_SEC: float
     SIMULATE_FALL_TRIGGER_FILE: str
@@ -61,6 +62,13 @@ class EdgeSettings(BaseModel):
     @property
     def ANOMALY_THRESHOLD(self) -> float:
         return float(self.ANOMALY_MODELS[self.DEFAULT_ANOMALY_MODEL]["threshold"])
+
+    @property
+    def BACKEND_HTTP_URL(self) -> str:
+        from urllib.parse import urlparse
+        parsed = urlparse(self.BACKEND_WS_URL)
+        scheme = "https" if parsed.scheme == "wss" else "http"
+        return f"{scheme}://{parsed.netloc}"
 
 
 settings = load_yaml_settings(EdgeSettings, DEFAULT_CONFIG_PATH, "EDGE_CONFIG")

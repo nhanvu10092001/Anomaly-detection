@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from app.core.logger import log
 from app.core.config import settings
 from app.infrastructure.ws_hub import ws_hub
+from app.infrastructure import kafka_command_producer
 
 router = APIRouter()
 
@@ -19,17 +20,7 @@ class SimulateFallRequest(BaseModel):
 
 
 def _publish_kafka_command(payload: dict):
-    try:
-        from kafka import KafkaProducer
-        producer = KafkaProducer(
-            bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS.split(","),
-            value_serializer=lambda v: json.dumps(v).encode("utf-8"),
-        )
-        producer.send(settings.KAFKA_TOPIC_COMMANDS, payload)
-        producer.flush(timeout=2)
-        producer.close()
-    except Exception:
-        pass
+    kafka_command_producer.publish(payload)
 
 
 @router.get("/api/models")
@@ -82,7 +73,7 @@ async def simulate_fall(req: SimulateFallRequest):
 
 @router.websocket("/ws/edge-feed/{device_id}")
 async def websocket_edge_feed(websocket: WebSocket, device_id: str):
-    """Kênh nhận luồng ảnh JPEG đã suy luận và telemetry từ thiết bị Edge."""
+    """Kênh nhận luồng ảnh JPEG gốc (Raw Frame) và Telemetry (kèm 17 keypoints) từ thiết bị Edge."""
     await websocket.accept()
     ws_hub.register_edge_feed(device_id, websocket)
     log.info(f"-> [WS Edge Feed]: Thiết bị {device_id} đã kết nối.")
@@ -121,54 +112,23 @@ async def mjpeg_video_feed(device_id: str | None = None):
     return StreamingResponse(frame_generator(), media_type="multipart/x-mixed-replace; boundary=frame")
 
 
-@router.websocket("/ws/webcam-feed")
-async def websocket_webcam_feed(websocket: WebSocket):
-    """
-    Kênh chuyển tiếp (Relay) giữa Webcam trình duyệt và Edge AI Engine:
-    - Nhận ảnh JPEG từ trình duyệt, đẩy xuống Edge để suy luận qua 3 tầng.
-    - Trả về frame đã vẽ skeleton và telemetry từ Edge cho trình duyệt.
-    """
-    await websocket.accept()
-    try:
-        while True:
-            message = await websocket.receive()
-            if "bytes" in message and message["bytes"]:
-                target_dev = await ws_hub.forward_frame_to_edge(message["bytes"])
-                if target_dev and target_dev in ws_hub.frame_events:
-                    evt = ws_hub.frame_events[target_dev]
-                    evt.clear()
-                    try:
-                        await asyncio.wait_for(evt.wait(), timeout=0.25)
-                    except asyncio.TimeoutError:
-                        pass
-
-                out_jpeg = ws_hub.get_edge_frame(target_dev)
-                tel = ws_hub.get_edge_telemetry(target_dev)
-                if out_jpeg:
-                    await websocket.send_bytes(out_jpeg)
-                if tel:
-                    await websocket.send_json(tel)
-    except WebSocketDisconnect:
-        pass
-    except Exception as e:
-        log.info(f"[WS Webcam Relay Error]: {e}")
-
-
 @router.websocket("/ws/video")
 @router.websocket("/ws/video/{device_id}")
 async def websocket_video_endpoint(websocket: WebSocket, device_id: str | None = None):
-    """Truyền luồng frame JPEG từ Edge tới Frontend Client."""
+    """Truyền luồng Raw Frame JPEG Event-Driven từ Edge tới Frontend Client."""
     await websocket.accept()
+    q = ws_hub.register_video_client(websocket, device_id)
     try:
         while True:
-            edge_frame = ws_hub.get_edge_frame(device_id)
+            edge_frame = await q.get()
             if edge_frame:
                 await websocket.send_bytes(edge_frame)
-            await asyncio.sleep(settings.FRAME_INTERVAL_SEC)
     except WebSocketDisconnect:
         pass
     except Exception as e:
         log.info(f"[WS Video Error]: {e}")
+    finally:
+        ws_hub.unregister_video_client(websocket)
 
 
 @router.websocket("/ws/alerts")
@@ -186,8 +146,9 @@ async def websocket_alerts_endpoint(websocket: WebSocket):
 
 @router.websocket("/ws/telemetry")
 async def websocket_telemetry_endpoint(websocket: WebSocket, device_id: str | None = None):
-    """Kênh song công truyền Telemetry từ Edge tới Frontend và nhận lệnh điều khiển."""
+    """Kênh song công truyền Telemetry Event-Driven (kèm 17 keypoints) tới Frontend và nhận lệnh điều khiển."""
     await ws_hub.register_alert_client(websocket)
+    tel_queue = ws_hub.register_telemetry_client(websocket, device_id)
 
     async def receive_commands():
         try:
@@ -203,10 +164,9 @@ async def websocket_telemetry_endpoint(websocket: WebSocket, device_id: str | No
     async def send_telemetry():
         try:
             while True:
-                edge_tel = ws_hub.get_edge_telemetry(device_id)
+                edge_tel = await tel_queue.get()
                 if edge_tel:
                     await websocket.send_json(edge_tel)
-                await asyncio.sleep(settings.FRAME_INTERVAL_SEC)
         except Exception:
             pass
 
@@ -221,4 +181,5 @@ async def websocket_telemetry_endpoint(websocket: WebSocket, device_id: str | No
         for task in pending:
             task.cancel()
     finally:
+        ws_hub.unregister_telemetry_client(websocket)
         ws_hub.unregister_alert_client(websocket)

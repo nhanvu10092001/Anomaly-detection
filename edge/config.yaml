@@ -10,6 +10,7 @@ kafka_topic_alerts: aiot.alerts
 kafka_topic_commands: aiot.commands
 
 frame_interval_sec: 0.1          # 10 FPS (chu kỳ lấy mẫu 10 Hz và relay video)
+telemetry_kafka_interval_sec: 5.0 # Chu kỳ bắn Heartbeat Telemetry vào Kafka (5s/lần hoặc khi đổi trạng thái)
 alert_cooldown_sec: 3.0
 reconnect_delay_sec: 3.0
 simulate_fall_trigger_file: /tmp/simulate_fall

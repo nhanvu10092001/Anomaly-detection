@@ -4,35 +4,61 @@ from fastapi import WebSocket
 from app.api.routers.metrics_collector import update_metrics, increment_fall_event
 
 
+def _push_drop_oldest(q: asyncio.Queue, item) -> None:
+    if q.full():
+        try:
+            q.get_nowait()
+        except asyncio.QueueEmpty:
+            pass
+    try:
+        q.put_nowait(item)
+    except asyncio.QueueFull:
+        pass
+
+
 class ConnectionHub:
     """
-    Trung tâm điều phối kết nối WebSocket đa kênh trên Backend:
-    1. Nhận luồng video + telemetry từ Edge Device qua /ws/edge-feed/{device_id}
-    2. Chuyển tiếp frame/lệnh điều khiển xuống Edge Device
-    3. Phát luồng video, telemetry và cảnh báo tới Frontend Dashboard
+    Trung tâm điều phối kết nối WebSocket đa kênh Event-Driven (Pub/Sub) trên Backend:
+    1. Nhận luồng Raw Video + Telemetry (kèm 17 keypoints) từ Edge Device qua /ws/edge-feed/{device_id}
+    2. Phân phối (Broadcast) tức thì qua hàng đợi asyncio.Queue riêng cho từng Viewer Client (Drop-Oldest Backpressure)
+    3. Chuyển tiếp lệnh điều khiển (SWITCH_MODEL, TRIGGER_FALL) xuống Edge Device
     """
 
     def __init__(self):
         self.alert_subscribers: set[WebSocket] = set()
+        self.video_subscribers: dict[WebSocket, tuple[str | None, asyncio.Queue[bytes]]] = {}
+        self.telemetry_subscribers: dict[WebSocket, tuple[str | None, asyncio.Queue[dict]]] = {}
         self.latest_frames: dict[str, bytes] = {}
         self.latest_telemetry: dict[str, dict] = {}
         self.edge_connections: dict[str, WebSocket] = {}
-        self.frame_events: dict[str, asyncio.Event] = {}
 
     def register_edge_feed(self, device_id: str, ws: WebSocket):
         self.edge_connections[device_id] = ws
-        if device_id not in self.frame_events:
-            self.frame_events[device_id] = asyncio.Event()
 
     def unregister_edge_feed(self, device_id: str):
         self.edge_connections.pop(device_id, None)
 
-    def _resolve_target_device(self, device_id: str | None = None) -> str | None:
-        if device_id and device_id in self.edge_connections:
-            return device_id
-        if self.edge_connections:
-            return next(iter(self.edge_connections.keys()))
-        return device_id
+    def register_video_client(self, ws: WebSocket, device_id: str | None = None) -> asyncio.Queue[bytes]:
+        q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=2)
+        self.video_subscribers[ws] = (device_id, q)
+        initial = self.get_edge_frame(device_id)
+        if initial:
+            _push_drop_oldest(q, initial)
+        return q
+
+    def unregister_video_client(self, ws: WebSocket):
+        self.video_subscribers.pop(ws, None)
+
+    def register_telemetry_client(self, ws: WebSocket, device_id: str | None = None) -> asyncio.Queue[dict]:
+        q: asyncio.Queue[dict] = asyncio.Queue(maxsize=2)
+        self.telemetry_subscribers[ws] = (device_id, q)
+        initial = self.get_edge_telemetry(device_id)
+        if initial:
+            _push_drop_oldest(q, initial)
+        return q
+
+    def unregister_telemetry_client(self, ws: WebSocket):
+        self.telemetry_subscribers.pop(ws, None)
 
     async def send_command_to_edge(self, command: dict, device_id: str | None = None):
         targets = (
@@ -49,29 +75,19 @@ class ConnectionHub:
                 except Exception:
                     self.edge_connections.pop(dev_id, None)
 
-    async def forward_frame_to_edge(self, raw_jpeg: bytes, device_id: str | None = None) -> str | None:
-        target = self._resolve_target_device(device_id)
-        if not target:
-            return None
-        ws = self.edge_connections.get(target)
-        if not ws:
-            return None
-        try:
-            await ws.send_bytes(raw_jpeg)
-            return target
-        except Exception:
-            self.edge_connections.pop(target, None)
-            return None
-
     def update_edge_frame(self, device_id: str, frame_bytes: bytes, telemetry: dict | None = None):
         if frame_bytes:
             self.latest_frames[device_id] = frame_bytes
+            for _, (sub_dev, q) in list(self.video_subscribers.items()):
+                if sub_dev is None or sub_dev == device_id:
+                    _push_drop_oldest(q, frame_bytes)
+
         if telemetry:
             self.latest_telemetry[device_id] = telemetry
             update_metrics(telemetry)
-        evt = self.frame_events.get(device_id)
-        if evt:
-            evt.set()
+            for _, (sub_dev, q) in list(self.telemetry_subscribers.items()):
+                if sub_dev is None or sub_dev == device_id:
+                    _push_drop_oldest(q, telemetry)
 
     def get_edge_frame(self, device_id: str | None = None) -> bytes | None:
         if device_id and device_id in self.latest_frames:

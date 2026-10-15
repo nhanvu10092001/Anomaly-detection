@@ -8,7 +8,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from app.core.logger import log
 from app.core.config import settings
 from app.db.session import init_db
-from app.infrastructure import kafka_worker
+from app.infrastructure import kafka_worker, kafka_command_producer
 from app.api.routers.websockets import router as ws_router
 from app.api.routers.events import router as event_router
 
@@ -27,6 +27,7 @@ async def lifespan(app: FastAPI):
     yield
 
     kafka_worker.stop()
+    kafka_command_producer.close()
 
 
 app = FastAPI(

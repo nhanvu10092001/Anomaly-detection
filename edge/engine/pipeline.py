@@ -188,6 +188,10 @@ class InferencePipeline:
         self.fps_timestamps = collections.deque(maxlen=20)
         self.current_fps = 0.0
 
+        self._last_raw_frame: np.ndarray | None = None
+        self._last_person_renders: list[dict] = []
+        self._last_gate_info: dict = {"person_present": True, "prob": 1.0}
+
         self.has_physical_cam = False
         self.cap = None
         if video_source is not None:
@@ -206,6 +210,21 @@ class InferencePipeline:
         self.tracker.reset()
         self.person_states.clear()
 
+    def render_snapshot_jpeg(self, fallback_jpeg: bytes = b"") -> bytes:
+        """
+        Tạo ảnh bằng chứng Snapshot (có vẽ khung xương & bounding box đỏ)
+        chỉ khi xảy ra sự cố té ngã để lưu trữ lên MinIO.
+        """
+        if self._last_raw_frame is None:
+            return fallback_jpeg
+        annotated = self.pose_detector.draw_tracked_persons(
+            self._last_raw_frame,
+            self._last_person_renders,
+            gate_info=self._last_gate_info,
+        )
+        ok, buf = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        return buf.tobytes() if ok else fallback_jpeg
+
     def _run_3stage_on_frame(
         self,
         raw_frame: np.ndarray,
@@ -213,17 +232,18 @@ class InferencePipeline:
         now: float,
         t_start: float,
     ) -> tuple[bytes, dict]:
+        self._last_raw_frame = raw_frame
+
         # Stage 0: Kiểm tra sự hiện diện của người trong frame
         allow_stage1, gate_prob, lat_stage0 = self.person_gate.should_process_frame(
             raw_frame, has_active_tracks=(len(self.person_states) > 0), now=now
         )
 
         if not allow_stage1:
-            annotated = self.pose_detector.draw_tracked_persons(
-                raw_frame, [], gate_info={"person_present": False, "prob": gate_prob}
-            )
+            self._last_person_renders = []
+            self._last_gate_info = {"person_present": False, "prob": gate_prob}
             return self._finalize_output(
-                annotated_frame=annotated,
+                raw_frame=raw_frame,
                 is_fall=False,
                 anomaly_score=0.0,
                 lat_stage0=lat_stage0,
@@ -284,6 +304,11 @@ class InferencePipeline:
                 if p_score <= self.model_manager.threshold:
                     p_score = self.model_manager.threshold * 2.5
 
+            kps_xy = [
+                [round(float(tp.keypoints[i, 0]), 1), round(float(tp.keypoints[i, 1]), 1)]
+                for i in range(min(17, len(tp.keypoints)))
+            ]
+
             person_renders.append({
                 "track_id": tid,
                 "keypoints": tp.keypoints,
@@ -298,6 +323,7 @@ class InferencePipeline:
                 "anomaly_score": round(float(p_score), 6),
                 "buffer_len": len(st.buffer),
                 "bbox": tp.bbox,
+                "keypoints": kps_xy,
             })
 
         stale_ids = [
@@ -315,14 +341,11 @@ class InferencePipeline:
                 default=0.0,
             )
 
-        annotated_frame = self.pose_detector.draw_tracked_persons(
-            raw_frame,
-            person_renders,
-            gate_info={"person_present": True, "prob": gate_prob},
-        )
+        self._last_person_renders = person_renders
+        self._last_gate_info = {"person_present": True, "prob": gate_prob}
 
         return self._finalize_output(
-            annotated_frame=annotated_frame,
+            raw_frame=raw_frame,
             is_fall=frame_is_fall,
             anomaly_score=frame_max_score,
             lat_stage0=lat_stage0,
@@ -337,7 +360,7 @@ class InferencePipeline:
 
     def _finalize_output(
         self,
-        annotated_frame: np.ndarray,
+        raw_frame: np.ndarray,
         is_fall: bool,
         anomaly_score: float,
         lat_stage0: float,
@@ -356,7 +379,7 @@ class InferencePipeline:
                 self.current_fps = (len(self.fps_timestamps) - 1) / time_span
 
         total_lat = (time.perf_counter() - t_start) * 1000.0
-        _, jpeg_buffer = cv2.imencode(".jpg", annotated_frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        _, jpeg_buffer = cv2.imencode(".jpg", raw_frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
         jpeg_bytes = jpeg_buffer.tobytes()
 
         model_info = self.model_manager.get_model_info()
@@ -382,7 +405,7 @@ class InferencePipeline:
         return jpeg_bytes, telemetry
 
     def process_frame(self) -> tuple[bytes, dict]:
-        """Đọc 1 frame từ camera vật lý hoặc UR Fall clip và chạy qua pipeline 3 tầng."""
+        """Đọc 1 frame từ camera vật lý hoặc UR Fall clip tại Edge và chạy qua pipeline 3 tầng."""
         t_start = time.perf_counter()
         now = time.time()
         is_fall_clip = False
@@ -400,10 +423,3 @@ class InferencePipeline:
             self.clip_player.clip_just_switched = False
 
         return self._run_3stage_on_frame(raw_frame, is_fall_clip, now, t_start)
-
-    def process_external_frame(self, raw_frame: np.ndarray, now: float | None = None) -> tuple[bytes, dict]:
-        """Xử lý frame video nhận từ luồng bên ngoài (ví dụ webcam trình duyệt relay qua Backend)."""
-        t_start = time.perf_counter()
-        if now is None:
-            now = time.time()
-        return self._run_3stage_on_frame(raw_frame, False, now, t_start)

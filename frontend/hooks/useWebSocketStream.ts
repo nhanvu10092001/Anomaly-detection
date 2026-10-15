@@ -2,18 +2,34 @@
 
 import { useState, useEffect, useCallback } from 'react';
 
+export interface TrackedPersonTelemetry {
+  track_id: number;
+  status: 'NORMAL' | 'FALL_DETECTED';
+  anomaly_score: number;
+  buffer_len: number;
+  bbox: [number, number, number, number];
+  keypoints?: [number, number][];
+}
+
 export interface TelemetryData {
   timestamp: number;
+  device_id?: string;
   status: 'NORMAL' | 'FALL_DETECTED';
   anomaly_score: number;
   threshold: number;
   fps: number;
   latency_total_ms: number;
+  latency_stage0_ms?: number;
   latency_stage1_ms: number;
   latency_stage2_ms: number;
+  stage0_person_present?: boolean;
+  stage0_prob?: number;
+  person_count?: number;
+  persons?: TrackedPersonTelemetry[];
   active_model_key: string;
   active_model_name: string;
   model_size: string;
+  available_models?: Record<string, { name: string; size_str: string; threshold: number }>;
 }
 
 export interface FallAlert {
@@ -31,9 +47,6 @@ export interface FallAlert {
 
 export type CameraState = 'starting' | 'live' | 'error';
 
-const SEND_INTERVAL_MS = 100;
-const FRAME_WIDTH = 640;
-const FRAME_HEIGHT = 480;
 const HISTORY_LENGTH = 50;
 
 function resolveInitialBackendUrl(fallback: string): string {
@@ -53,10 +66,11 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
   const [alerts, setAlerts] = useState<FallAlert[]>([]);
   const [latestAlert, setLatestAlert] = useState<FallAlert | null>(null);
   const [backendUrl] = useState<string>(() => resolveInitialBackendUrl(initialBackendUrl));
-  const [cameraAttempt, setCameraAttempt] = useState<number>(0);
+  const [reconnectToken, setReconnectToken] = useState<number>(0);
 
   const wsBase = backendUrl.replace(/^http/, 'ws');
 
+  // Nạp lịch sử sự cố ban đầu từ Database
   useEffect(() => {
     let active = true;
     fetch(`${backendUrl}/api/events?limit=20`)
@@ -71,164 +85,133 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
     return () => {
       active = false;
     };
-  }, [backendUrl]);
+  }, [backendUrl, reconnectToken]);
 
-  // Camera trình duyệt -> /ws/webcam-feed -> frame đã vẽ skeleton + telemetry thật
+  // Luồng 1: Nhận Raw Frame JPEG trực tiếp từ Edge qua /ws/video (không dùng webcam trình duyệt)
   useEffect(() => {
     let active = true;
-    let stream: MediaStream | null = null;
-    let ws: WebSocket | null = null;
-    let sendTimer: ReturnType<typeof setInterval> | null = null;
+    let wsVideo: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    let inFlight = false;
     let lastUrl: string | null = null;
 
-    const video = document.createElement('video');
-    video.muted = true;
-    video.playsInline = true;
-    const canvas = document.createElement('canvas');
-    canvas.width = FRAME_WIDTH;
-    canvas.height = FRAME_HEIGHT;
-    const ctx = canvas.getContext('2d');
-
-    function connectFeed() {
+    function connectVideo() {
       if (!active) return;
-      ws = new WebSocket(`${wsBase}/ws/webcam-feed`);
-      ws.binaryType = 'blob';
+      setCameraState((prev) => (prev === 'live' ? 'live' : 'starting'));
+      wsVideo = new WebSocket(`${wsBase}/ws/video`);
+      wsVideo.binaryType = 'blob';
 
-      ws.onopen = () => {
-        if (active) setIsConnected(true);
+      wsVideo.onopen = () => {
+        if (!active) return;
+        setIsConnected(true);
+        setCameraError(null);
       };
 
-      ws.onmessage = (event) => {
+      wsVideo.onmessage = (event) => {
         if (!active) return;
         if (event.data instanceof Blob) {
           const url = URL.createObjectURL(event.data);
           const old = lastUrl;
           lastUrl = url;
           setFrameUrl(url);
+          setCameraState('live');
           if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
-          return;
-        }
-        try {
-          const data: TelemetryData = JSON.parse(event.data);
-          inFlight = false;
-          setTelemetry(data);
-          if (typeof data.anomaly_score === 'number') {
-            setScoreHistory((prev) => [...prev, data.anomaly_score].slice(-HISTORY_LENGTH));
-          }
-        } catch (err) {
-          console.error('Lỗi parse telemetry:', err);
         }
       };
 
-      ws.onclose = () => {
-        inFlight = false;
+      wsVideo.onclose = () => {
         if (!active) return;
         setIsConnected(false);
-        retryTimer = setTimeout(connectFeed, 2500);
+        retryTimer = setTimeout(connectVideo, 2000);
       };
 
-      ws.onerror = () => ws?.close();
+      wsVideo.onerror = () => {
+        if (active) {
+          setCameraError('Đang chờ kết nối luồng video từ thiết bị Edge...');
+        }
+        wsVideo?.close();
+      };
     }
 
-    async function start() {
-      setCameraState('starting');
-      setCameraError(null);
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('Trình duyệt không cho truy cập camera (cần HTTPS hoặc localhost).');
-        }
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: FRAME_WIDTH }, height: { ideal: FRAME_HEIGHT }, frameRate: { ideal: 25 } }
-        });
-        if (!active) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        video.srcObject = stream;
-        await video.play();
-        setCameraState('live');
-        connectFeed();
-
-        // Chỉ gửi frame mới khi backend đã trả kết quả frame trước để không dồn hàng đợi
-        sendTimer = setInterval(() => {
-          if (!ctx || inFlight || !ws || ws.readyState !== WebSocket.OPEN) return;
-          if (video.videoWidth === 0) return;
-          ctx.drawImage(video, 0, 0, FRAME_WIDTH, FRAME_HEIGHT);
-          inFlight = true;
-          canvas.toBlob(
-            (blob) => {
-              if (blob && ws && ws.readyState === WebSocket.OPEN) ws.send(blob);
-              else inFlight = false;
-            },
-            'image/jpeg',
-            0.75
-          );
-        }, SEND_INTERVAL_MS);
-      } catch (err) {
-        if (!active) return;
-        setCameraState('error');
-        setCameraError(err instanceof Error ? err.message : 'Không thể mở camera');
-      }
-    }
-
-    start();
+    connectVideo();
 
     return () => {
       active = false;
-      if (sendTimer) clearInterval(sendTimer);
       if (retryTimer) clearTimeout(retryTimer);
-      if (ws) {
-        ws.onclose = null;
-        ws.close();
+      if (wsVideo) {
+        wsVideo.onclose = null;
+        wsVideo.close();
       }
-      stream?.getTracks().forEach((t) => t.stop());
-      video.srcObject = null;
       if (lastUrl) URL.revokeObjectURL(lastUrl);
-      setIsConnected(false);
     };
-  }, [wsBase, cameraAttempt]);
+  }, [wsBase, reconnectToken]);
 
-  // Cảnh báo té ngã đẩy từ Kafka consumer
+  // Luồng 2: Nhận Telemetry (kèm tọa độ 17 keypoints để vẽ trên Canvas) và Cảnh báo ngã qua /ws/telemetry
   useEffect(() => {
     let active = true;
-    let ws: WebSocket | null = null;
+    let wsTel: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-    function connect() {
+    function connectTelemetry() {
       if (!active) return;
-      ws = new WebSocket(`${wsBase}/ws/alerts`);
-      ws.onmessage = (event) => {
+      wsTel = new WebSocket(`${wsBase}/ws/telemetry`);
+
+      wsTel.onopen = () => {
+        if (active) setIsConnected(true);
+      };
+
+      wsTel.onmessage = (event) => {
+        if (!active || typeof event.data !== 'string') return;
         try {
           const parsed = JSON.parse(event.data);
           if (parsed.type === 'NEW_FALL_ALERT' && parsed.data) {
             const item: FallAlert = parsed.data;
             setLatestAlert(item);
             setAlerts((prev) => [item, ...prev.filter((a) => a.event_id !== item.event_id)]);
+            return;
+          }
+
+          const data: TelemetryData = parsed;
+          setTelemetry(data);
+          if (typeof data.anomaly_score === 'number') {
+            setScoreHistory((prev) => [...prev, data.anomaly_score].slice(-HISTORY_LENGTH));
           }
         } catch (err) {
-          console.error('Lỗi parse alert:', err);
+          console.error('Lỗi parse telemetry/alert:', err);
         }
       };
-      ws.onclose = () => {
-        if (active) retryTimer = setTimeout(connect, 2500);
+
+      wsTel.onclose = () => {
+        if (active) retryTimer = setTimeout(connectTelemetry, 2000);
       };
-      ws.onerror = () => ws?.close();
+
+      wsTel.onerror = () => wsTel?.close();
     }
 
-    connect();
+    connectTelemetry();
+
     return () => {
       active = false;
       if (retryTimer) clearTimeout(retryTimer);
-      if (ws) {
-        ws.onclose = null;
-        ws.close();
+      if (wsTel) {
+        wsTel.onclose = null;
+        wsTel.close();
       }
     };
-  }, [wsBase]);
+  }, [wsBase, reconnectToken]);
 
-  const retryCamera = useCallback(() => setCameraAttempt((n) => n + 1), []);
+  const retryCamera = useCallback(() => setReconnectToken((n) => n + 1), []);
+
+  const triggerFallSimulation = useCallback(async (durationSec: number = 4.0) => {
+    try {
+      await fetch(`${backendUrl}/api/simulate-fall`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ duration_sec: durationSec })
+      });
+    } catch (err) {
+      console.error('Lỗi kích hoạt mô phỏng té ngã:', err);
+    }
+  }, [backendUrl]);
 
   const acknowledgeAlert = useCallback(async (eventId: string) => {
     try {
@@ -253,6 +236,7 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
     latestAlert,
     backendUrl,
     retryCamera,
+    triggerFallSimulation,
     acknowledgeAlert
   };
 }
