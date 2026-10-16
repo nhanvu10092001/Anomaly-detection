@@ -57,10 +57,11 @@ async def switch_model(req: SwitchModelRequest):
 
 @router.websocket("/ws/edge-feed/{device_id}")
 async def websocket_edge_feed(websocket: WebSocket, device_id: str):
-    """Kênh nhận luồng ảnh JPEG gốc (Raw Frame) và Telemetry (kèm 17 keypoints) từ thiết bị Edge."""
+    """Kênh nhận luồng ảnh JPEG gốc (Raw Frame 60 FPS On-Demand) và Telemetry (10 FPS kèm 17 keypoints) từ thiết bị Edge."""
     await websocket.accept()
     ws_hub.register_edge_feed(device_id, websocket)
-    log.info(f"-> [WS Edge Feed]: Thiết bị {device_id} đã kết nối.")
+    await ws_hub.sync_edge_streaming_state(device_id)
+    log.info(f"-> [WS Edge Feed]: Thiết bị {device_id} đã kết nối (streaming={ws_hub.has_video_viewers(device_id)}).")
     try:
         while True:
             message = await websocket.receive()
@@ -82,16 +83,22 @@ async def websocket_edge_feed(websocket: WebSocket, device_id: str):
 
 @router.get("/api/video-feed")
 async def mjpeg_video_feed(device_id: str | None = None):
-    """Luồng video MJPEG chuẩn HTTP."""
+    """Luồng video MJPEG chuẩn HTTP (60 FPS On-Demand)."""
     async def frame_generator():
-        while True:
-            frame = ws_hub.get_edge_frame(device_id)
-            if frame:
-                yield (
-                    b"--frame\r\n"
-                    b"Content-Type: image/jpeg\r\n\r\n" + frame + b"\r\n"
-                )
-            await asyncio.sleep(settings.FRAME_INTERVAL_SEC)
+        token = ws_hub.register_mjpeg_client(device_id)
+        await ws_hub.sync_edge_streaming_state(device_id)
+        try:
+            while True:
+                frame = ws_hub.get_edge_frame(device_id)
+                if frame:
+                    yield (
+                        b"--frame\r\n"
+                        b"Content-Type: image/jpeg\r\n\r\n" + frame + b"\r\n"
+                    )
+                await asyncio.sleep(1.0 / 60.0)
+        finally:
+            ws_hub.unregister_mjpeg_client(token)
+            await ws_hub.sync_edge_streaming_state(device_id)
 
     return StreamingResponse(frame_generator(), media_type="multipart/x-mixed-replace; boundary=frame")
 
@@ -99,9 +106,10 @@ async def mjpeg_video_feed(device_id: str | None = None):
 @router.websocket("/ws/video")
 @router.websocket("/ws/video/{device_id}")
 async def websocket_video_endpoint(websocket: WebSocket, device_id: str | None = None):
-    """Truyền luồng Raw Frame JPEG Event-Driven từ Edge tới Frontend Client."""
+    """Truyền luồng Raw Frame JPEG 60 FPS Event-Driven từ Edge tới Frontend Client khi có kết nối."""
     await websocket.accept()
     q = ws_hub.register_video_client(websocket, device_id)
+    await ws_hub.sync_edge_streaming_state(device_id)
     try:
         while True:
             edge_frame = await q.get()
@@ -113,6 +121,7 @@ async def websocket_video_endpoint(websocket: WebSocket, device_id: str | None =
         log.info(f"[WS Video Error]: {e}")
     finally:
         ws_hub.unregister_video_client(websocket)
+        await ws_hub.sync_edge_streaming_state(device_id)
 
 
 @router.websocket("/ws/alerts")

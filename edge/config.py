@@ -22,6 +22,7 @@ class EdgeSettings(BaseModel):
     KAFKA_TOPIC_COMMANDS: str
 
     FRAME_INTERVAL_SEC: float
+    STREAM_FPS: int = 60
     TELEMETRY_KAFKA_INTERVAL_SEC: float = 5.0
     ALERT_COOLDOWN_SEC: float
     RECONNECT_DELAY_SEC: float
@@ -53,6 +54,10 @@ class EdgeSettings(BaseModel):
 
     DEFAULT_ANOMALY_MODEL: str
     ANOMALY_MODELS: dict[str, dict]
+
+    @property
+    def STREAM_INTERVAL_SEC(self) -> float:
+        return 1.0 / max(1, int(self.STREAM_FPS))
 
     @property
     def ANOMALY_THRESHOLD(self) -> float:

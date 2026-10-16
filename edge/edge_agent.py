@@ -37,12 +37,22 @@ class EdgeVideoRelayClient:
         self.thread = threading.Thread(target=self._run_loop, daemon=True)
         self.thread.start()
 
-    def send_frame(self, frame_bytes: bytes, telemetry: dict | None = None):
+    def send_frame(self, frame_bytes: bytes | None = None, telemetry: dict | None = None):
         with self.lock:
-            self.latest_frame = frame_bytes
+            if frame_bytes:
+                self.latest_frame = frame_bytes
             if telemetry is not None:
                 self.latest_telemetry = telemetry
         self._send_event.set()
+
+    def send_telemetry(self, telemetry: dict):
+        with self.lock:
+            self.latest_telemetry = telemetry
+        self._send_event.set()
+
+    def clear_pending_frames(self):
+        with self.lock:
+            self.latest_frame = None
 
     def _recv_commands_worker(self, ws):
         while self.running and self.connected:
@@ -88,6 +98,11 @@ class EdgeVideoRelayClient:
                                 break
             except Exception:
                 self.connected = False
+                if self.on_command:
+                    try:
+                        self.on_command({"command": "SET_STREAMING", "enabled": False})
+                    except Exception:
+                        pass
                 time.sleep(self.reconnect_delay_sec)
 
     def close(self):
@@ -111,6 +126,7 @@ class EdgeAgent:
         alert_cooldown_sec: float,
         frame_interval_sec: float,
         telemetry_kafka_interval_sec: float,
+        stream_interval_sec: float = 1.0 / 60.0,
     ):
         self.device_id = device_id
         self.pipeline = pipeline
@@ -127,8 +143,11 @@ class EdgeAgent:
 
         self.alert_cooldown_sec = alert_cooldown_sec
         self.frame_interval_sec = frame_interval_sec
+        self.stream_interval_sec = stream_interval_sec
         self.telemetry_kafka_interval_sec = telemetry_kafka_interval_sec
 
+        self.streaming_enabled = False
+        self._running = True
         self.last_alert_time = 0.0
         self.last_telemetry_kafka_time = 0.0
         self.last_status = "NORMAL"
@@ -144,6 +163,16 @@ class EdgeAgent:
                     print(f"⚡ [Edge Command] Đã chuyển sang model: {model_key}")
                 except Exception as e:
                     print(f"⚠️ [Edge Command] Lỗi chuyển model '{model_key}': {e}")
+        elif cmd == "SET_STREAMING":
+            enabled = bool(cmd_data.get("enabled", False))
+            if enabled != self.streaming_enabled:
+                self.streaming_enabled = enabled
+                if not enabled:
+                    self.pipeline.reset_stream_fps()
+                    self.video_relay.clear_pending_frames()
+                target_fps = round(1.0 / max(1e-6, self.stream_interval_sec))
+                state_str = f"BẬT ({target_fps} FPS)" if enabled else "TẮT (Xử lý ngầm 10 FPS)"
+                print(f"📡 [Edge Stream Control] Chế độ stream video lên Frontend: {state_str}")
 
     def start_command_listener(self):
         """Luồng lắng nghe lệnh điều khiển từ Backend qua Kafka."""
@@ -166,6 +195,33 @@ class EdgeAgent:
                     time.sleep(2)
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _start_camera_stream_worker(self):
+        """
+        Luồng đọc camera liên tục ở tần số 60 Hz:
+        - Luôn cập nhật raw_frame mới nhất trong RAM để luồng AI 10 Hz xử lý âm thầm.
+        - Chỉ mã hóa JPEG và đẩy qua WebSocket ở 60 FPS khi có Frontend yêu cầu (streaming_enabled == True).
+        """
+        def _stream_worker():
+            while self._running:
+                t0 = time.perf_counter()
+                raw_frame, cam_ok = self.pipeline.capture_raw_frame()
+                if (
+                    self.streaming_enabled
+                    and cam_ok
+                    and raw_frame is not None
+                    and self.video_relay.connected
+                ):
+                    jpeg_bytes = self.pipeline.encode_jpeg(raw_frame, quality=75)
+                    if jpeg_bytes:
+                        self.video_relay.send_frame(frame_bytes=jpeg_bytes)
+
+                elapsed = time.perf_counter() - t0
+                sleep_sec = max(0.0, self.stream_interval_sec - elapsed)
+                if sleep_sec > 0:
+                    time.sleep(sleep_sec)
+
+        threading.Thread(target=_stream_worker, daemon=True).start()
 
     def _upload_snapshot_claim_check(self, snapshot_key: str, snapshot_bytes: bytes) -> str:
         """
@@ -228,25 +284,41 @@ class EdgeAgent:
                 print(f"[Kafka Send Alert Error]: {e}")
 
     def run(self):
+        target_stream_fps = round(1.0 / max(1e-6, self.stream_interval_sec))
+        target_ai_fps = round(1.0 / max(1e-6, self.frame_interval_sec), 1)
         print("==================================================")
         print(f"  KHỞI ĐỘNG EDGE AI AGENT: {self.device_id} ")
         print("==================================================")
 
         self.start_command_listener()
-        print("-> Bắt đầu vòng lặp suy luận AIoT 3 tầng từ camera thực tế (10.0 Hz Monotonic Pacing)...")
+        self._start_camera_stream_worker()
+        print(
+            f"-> Đã khởi chạy luồng đọc Camera ({target_stream_fps} FPS On-Demand Stream) "
+            f"& vòng lặp suy luận AI 3 tầng chạy ngầm liên tục ({target_ai_fps} Hz)..."
+        )
 
         try:
-            while True:
+            while self._running:
                 t_loop_start = time.perf_counter()
 
-                # Thu thập & xử lý ảnh 100% tại thiết bị Edge từ camera thực tế
-                jpeg_bytes, telemetry = self.pipeline.process_frame()
+                # Lấy frame mới nhất từ luồng camera 60Hz (hoặc đọc trực tiếp nếu mới khởi động)
+                raw_frame, cam_ok = self.pipeline.get_latest_raw_frame()
+                if raw_frame is None and not cam_ok:
+                    raw_frame, cam_ok = self.pipeline.capture_raw_frame()
+
+                # Suy luận AI 3 tầng ở nhịp 10 FPS (không mã hóa JPEG thừa tại đây)
+                _, telemetry = self.pipeline.process_frame(
+                    raw_frame=raw_frame,
+                    camera_connected=cam_ok,
+                    encode_output_jpeg=False,
+                )
                 telemetry["device_id"] = self.device_id
+                telemetry["streaming_enabled"] = self.streaming_enabled
 
-                # Đẩy Raw Frame + Telemetry (kèm 17 keypoints) qua WebSocket thời gian thực
-                self.video_relay.send_frame(jpeg_bytes, telemetry)
+                # Luôn đẩy Telemetry + Anomaly Score + 17 keypoints (10 Hz) lên Backend
+                self.video_relay.send_telemetry(telemetry)
 
-                # Chỉ gửi Telemetry vào Kafka theo chu kỳ Heartbeat (5s) hoặc khi chuyển trạng thái
+                # Gửi Telemetry vào Kafka theo chu kỳ Heartbeat (5s) hoặc khi chuyển trạng thái
                 now = time.time()
                 cur_status = telemetry.get("status", "NORMAL")
                 if self.producer and (
@@ -260,7 +332,8 @@ class EdgeAgent:
                     except Exception as e:
                         print(f"[Kafka Send Telemetry Error]: {e}")
 
-                self._emit_alert_if_needed(jpeg_bytes, telemetry)
+                # Luôn kiểm tra và bắn Alert ngã tức thì (kể cả khi không có FE stream)
+                self._emit_alert_if_needed(b"", telemetry)
 
                 # Bù trừ thời gian xử lý AI để giữ nhịp lấy mẫu 10 Hz chuẩn xác
                 elapsed = time.perf_counter() - t_loop_start
@@ -270,6 +343,7 @@ class EdgeAgent:
         except KeyboardInterrupt:
             print("-> Đang dừng Edge Agent...")
         finally:
+            self._running = False
             self.video_relay.close()
             if self.producer:
                 self.producer.flush()
@@ -302,7 +376,7 @@ def create_edge_agent() -> EdgeAgent:
     producer = setup_kafka_producer(settings.KAFKA_BOOTSTRAP_SERVERS)
     video_relay = EdgeVideoRelayClient(
         ws_url=settings.BACKEND_WS_URL,
-        frame_interval_sec=settings.FRAME_INTERVAL_SEC,
+        frame_interval_sec=settings.STREAM_INTERVAL_SEC,
         reconnect_delay_sec=settings.RECONNECT_DELAY_SEC,
     )
     return EdgeAgent(
@@ -319,6 +393,7 @@ def create_edge_agent() -> EdgeAgent:
         alert_cooldown_sec=settings.ALERT_COOLDOWN_SEC,
         frame_interval_sec=settings.FRAME_INTERVAL_SEC,
         telemetry_kafka_interval_sec=settings.TELEMETRY_KAFKA_INTERVAL_SEC,
+        stream_interval_sec=settings.STREAM_INTERVAL_SEC,
     )
 
 

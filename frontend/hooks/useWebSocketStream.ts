@@ -15,10 +15,12 @@ export interface TelemetryData {
   timestamp: number;
   device_id?: string;
   camera_connected?: boolean;
+  streaming_enabled?: boolean;
   status: 'NORMAL' | 'FALL_DETECTED';
   anomaly_score: number;
   threshold: number;
   fps: number;
+  stream_fps?: number;
   latency_total_ms: number;
   latency_stage0_ms?: number;
   latency_stage1_ms: number;
@@ -78,6 +80,7 @@ const DEFAULT_MODELS: Record<string, ModelInfo> = {
 
 export function useWebSocketStream(initialBackendUrl: string = 'http://localhost:8000') {
   const [frameUrl, setFrameUrl] = useState<string | null>(null);
+  const [streamFps, setStreamFps] = useState<number>(0);
   const [telemetry, setTelemetry] = useState<TelemetryData | null>(null);
   const [scoreHistory, setScoreHistory] = useState<number[]>([]);
   const [isConnected, setIsConnected] = useState<boolean>(false);
@@ -120,12 +123,14 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
     };
   }, [backendUrl, reconnectToken]);
 
-  // Luồng 1: Nhận Raw Frame JPEG trực tiếp từ camera thực tế trên Edge qua /ws/video
+  // Luồng 1: Nhận Raw Frame JPEG (60 FPS On-Demand) trực tiếp từ thiết bị Edge qua /ws/video
   useEffect(() => {
     let active = true;
     let wsVideo: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let lastUrl: string | null = null;
+    const frameTimes: number[] = [];
+    let lastFpsUpdate = 0;
 
     function connectVideo() {
       if (!active) return;
@@ -142,19 +147,33 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
       wsVideo.onmessage = (event) => {
         if (!active) return;
         if (event.data instanceof Blob && event.data.size > 0) {
+          const now = performance.now();
+          frameTimes.push(now);
+          while (frameTimes.length > 60) {
+            frameTimes.shift();
+          }
+          if (frameTimes.length > 1 && now - lastFpsUpdate >= 250) {
+            const spanSec = (frameTimes[frameTimes.length - 1] - frameTimes[0]) / 1000;
+            if (spanSec > 0) {
+              setStreamFps((frameTimes.length - 1) / spanSec);
+            }
+            lastFpsUpdate = now;
+          }
+
           const url = URL.createObjectURL(event.data);
           const old = lastUrl;
           lastUrl = url;
           setFrameUrl(url);
           setCameraState('live');
           setCameraError(null);
-          if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
+          if (old) setTimeout(() => URL.revokeObjectURL(old), 150);
         }
       };
 
       wsVideo.onclose = () => {
         if (!active) return;
         setIsConnected(false);
+        setStreamFps(0);
         retryTimer = setTimeout(connectVideo, 2000);
       };
 
@@ -271,6 +290,7 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
 
   return {
     frameUrl,
+    streamFps,
     telemetry,
     scoreHistory,
     isConnected,

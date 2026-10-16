@@ -12,6 +12,7 @@ export default function Home() {
   const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
   const {
     frameUrl,
+    streamFps,
     telemetry,
     scoreHistory,
     isConnected,
@@ -32,6 +33,7 @@ export default function Home() {
   const threshold = telemetry?.threshold ?? 0.5;
   const modelName = telemetry?.active_model_name;
   const unresolvedCount = alerts.filter((a) => !a.acknowledged).length;
+  const displayStreamFps = streamFps > 0 ? streamFps : (telemetry?.stream_fps || telemetry?.fps);
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col font-sans selection:bg-zinc-700 selection:text-white">
@@ -106,7 +108,7 @@ export default function Home() {
               isConnected={isConnected}
               cameraState={cameraState}
               cameraError={cameraError}
-              fps={telemetry?.fps}
+              fps={displayStreamFps}
               onRetryCamera={retryCamera}
             />
 
