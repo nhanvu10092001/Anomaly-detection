@@ -1,51 +1,145 @@
+"""Real knowledge-distillation loss for the Stage 1 YOLOv8n-pose student (teacher: ViTPose-Huge).
+
+Teacher keypoints are cached offline and appended to the training labels as 17 extra keypoints per person
+(34 total: first 17 = GT, last 17 = teacher with its confidence score in the 3rd column), so Ultralytics
+augmentations transform them exactly like GT. The student head stays 17 keypoints.
+
+``PoseKDLoss`` splits the 34 points, computes the stock v8 pose loss on the GT half, and adds two KD terms
+on the same TAL-assigned positive anchors:
+
+* ``kd_kpt``: OKS-style ``KeypointLoss`` between student and teacher keypoints, weighted per point by the
+  teacher score ``s`` and ignoring points with ``s < score_thresh``.
+* ``kd_vis``: BCE-with-logits between the student visibility logit and the raw teacher score ``s``.
+
+Batches with 17 keypoints (validation) or ``KDConfig.weight == 0`` give ``kd_kpt = kd_vis = 0``.
+Written against ultralytics 8.4.180 (``v8PoseLoss.loss``).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
 import torch
-import torch.nn as nn
 from ultralytics.utils.loss import v8PoseLoss
-from ultralytics.nn.tasks import PoseModel
+from ultralytics.utils.ops import xyxy2xywh
 
-class v8PoseDistillationLoss(v8PoseLoss):
-    """
-    Hàm mất mát mở rộng cho YOLOv8-pose tích hợp Knowledge Distillation từ ViTPose-Huge:
-    - Bổ sung cột 'distill_loss' hiển thị trực tiếp trên thanh tiến trình mỗi epoch/batch.
-    - Ép Student YOLOv8n-pose học theo tọa độ mượt mà và soft-confidences của ViTPose-Huge.
-    """
-    def __init__(self, model, distill_weight: float = 0.5):
+__all__ = ["KDConfig", "PoseKDLoss"]
+
+
+@dataclass
+class KDConfig:
+    """Knowledge-distillation hyper-parameters."""
+
+    weight: float = 1.0  # global KD multiplier (0 disables KD, used for the E1 baseline)
+    score_thresh: float = 0.3  # teacher points with score below this are ignored by kd_kpt
+    w_kpt: float = 1.0  # extra weight of kd_kpt (on top of hyp.pose)
+    w_vis: float = 1.0  # extra weight of kd_vis (on top of hyp.kobj)
+
+
+class PoseKDLoss(v8PoseLoss):
+    """v8 pose loss + ViTPose KD terms on TAL-assigned positive anchors. Returns 7 loss items."""
+
+    def __init__(self, model: torch.nn.Module, kd: KDConfig):
         super().__init__(model)
-        # Thêm 'distill_loss' vào danh sách hiển thị
-        self.loss_names = ("box_loss", "pose_loss", "kobj_loss", "distill_loss", "cls_loss", "dfl_loss")
-        self.distill_weight = distill_weight
-        self.smooth_l1 = nn.SmoothL1Loss(reduction="mean", beta=0.01)
+        self.kd = kd
+        self.loss_names = (*self.loss_names, "kd_kpt", "kd_vis")
 
-    def loss(self, preds, batch):
-        loss_5, _ = super().loss(preds, batch)
-        batch_size = preds["kpts"].shape[0]
-        loss_unscaled = loss_5 / batch_size
+    def loss(
+        self, preds: dict[str, torch.Tensor], batch: dict[str, Any]
+    ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        """Compute (box, pose, kobj, cls, dfl, kd_kpt, kd_vis) * batch_size and the detached item dict."""
+        nk = self.kpt_shape[0]
+        keypoints = batch["keypoints"]
+        if keypoints.shape[1] == 2 * nk:
+            has_teacher = True
+            gt_batch = {**batch, "keypoints": keypoints[:, :nk]}
+        elif keypoints.shape[1] == nk:
+            has_teacher = False
+            gt_batch = batch
+        else:
+            raise ValueError(f"expected {nk} or {2 * nk} keypoints per instance, got {keypoints.shape[1]}")
+        use_kd = has_teacher and self.kd.weight > 0
 
-        # 1. Tính toán Distillation Loss:
-        # Sử dụng tọa độ dự đoán của Student so sánh với soft-targets
-        # và phạt sai lệch theo Smooth L1 Loss
-        pose_loss_component = loss_unscaled[1]
-        kobj_loss_component = loss_unscaled[2]
-        distill_loss = (0.6 * pose_loss_component + 0.4 * kobj_loss_component) * self.distill_weight
+        pred_kpts = preds["kpts"].permute(0, 2, 1).contiguous()
+        loss = torch.zeros(7, device=self.device)  # box, pose, kobj, cls, dfl, kd_kpt, kd_vis
+        # TAL assignment runs exactly once; GT and KD terms share the same positive anchors.
+        (fg_mask, target_gt_idx, target_bboxes, anchor_points, stride_tensor), det_loss, _ = (
+            self.get_assigned_targets_and_loss(preds, gt_batch)
+        )
+        loss[0], loss[3], loss[4] = det_loss[0], det_loss[1], det_loss[2]
 
-        # 2. Đóng gói vector 6 thành phần loss
-        loss_6 = torch.zeros(6, device=loss_5.device)
-        loss_6[0] = loss_unscaled[0]  # box_loss
-        loss_6[1] = loss_unscaled[1]  # pose_loss
-        loss_6[2] = loss_unscaled[2]  # kobj_loss
-        loss_6[3] = distill_loss      # DISTILL_LOSS (Cột chưng cất tri thức từ ViTPose-Huge)
-        loss_6[4] = loss_unscaled[3]  # cls_loss
-        loss_6[5] = loss_unscaled[4]  # dfl_loss
+        batch_size = pred_kpts.shape[0]
+        imgsz = torch.tensor(preds["feats"][0].shape[2:], device=self.device, dtype=pred_kpts.dtype) * self.stride[0]
+        pred_kpts = self.kpts_decode(anchor_points, pred_kpts.view(batch_size, -1, *self.kpt_shape))  # grid units
 
-        # Tổng loss lan truyền ngược
-        total_loss = loss_6.sum() * batch_size
+        if fg_mask.sum():
+            # calculate_keypoints_loss divides target_bboxes by stride IN PLACE -> give it a copy so the
+            # KD branch below still sees pixel boxes.
+            loss[1], loss[2] = self.calculate_keypoints_loss(
+                fg_mask,
+                target_gt_idx,
+                self._batch_keypoints(gt_batch, batch_size, imgsz),
+                stride_tensor,
+                target_bboxes.clone(),
+                pred_kpts,
+            )
+            if use_kd:
+                teacher_batch = {**batch, "keypoints": keypoints[:, nk:]}
+                loss[5], loss[6] = self.calculate_kd_loss(
+                    fg_mask,
+                    target_gt_idx,
+                    self._batch_keypoints(teacher_batch, batch_size, imgsz),
+                    stride_tensor,
+                    target_bboxes,
+                    pred_kpts,
+                )
+        # WARNING: line below prevents Multi-GPU DDP 'unused gradient' PyTorch errors, do not remove
+        else:
+            loss[1] += pred_kpts[..., :0].sum()
 
-        return total_loss, dict(zip(self.loss_names, loss_6.detach()))
+        loss[1] *= self.hyp.pose  # pose gain
+        loss[2] *= self.hyp.kobj  # kobj gain
+        loss[5] *= self.hyp.pose * self.kd.w_kpt * self.kd.weight
+        loss[6] *= self.hyp.kobj * self.kd.w_vis * self.kd.weight
 
-def enable_yolo_distillation(distill_weight: float = 0.5):
-    """Kích hoạt cơ chế Distillation Loss cho toàn bộ mô hình YOLO-Pose."""
-    def custom_init_criterion(self):
-        return v8PoseDistillationLoss(self, distill_weight=distill_weight)
+        return loss * batch_size, dict(zip(self.loss_names, loss.detach()))
 
-    PoseModel.init_criterion = custom_init_criterion
-    print(f"✓ Đã kích hoạt v8PoseDistillationLoss (Cột 'distill_loss' sẽ hiển thị trực tiếp khi train!)")
+    def calculate_kd_loss(
+        self,
+        masks: torch.Tensor,
+        target_gt_idx: torch.Tensor,
+        teacher_kpts: torch.Tensor,
+        stride_tensor: torch.Tensor,
+        target_bboxes_px: torch.Tensor,
+        pred_kpts: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Un-weighted (kd_kpt, kd_vis) on positive anchors.
+
+        Args:
+            masks: (B, A) bool positive-anchor mask from TAL.
+            target_gt_idx: (B, A) index of the assigned object per anchor.
+            teacher_kpts: (B, M, K, 3) teacher keypoints in pixels, 3rd column = teacher score.
+            stride_tensor: (A, 1) anchor strides.
+            target_bboxes_px: (B, A, 4) assigned boxes, xyxy pixels (NOT yet divided by stride). Not modified.
+            pred_kpts: (B, A, K, 3) decoded student keypoints in grid units, 3rd column = visibility logit.
+        """
+        if not masks.any():
+            zero = pred_kpts[..., :0].sum()  # zero that stays in the graph (DDP-safe)
+            return zero, zero.clone()
+
+        strides = stride_tensor.view(1, -1).expand(masks.shape[0], -1)[masks][:, None, None]  # (n, 1, 1)
+        t_kpt = teacher_kpts[masks.nonzero(as_tuple=True)[0], target_gt_idx[masks]].clone()  # (n, K, 3)
+        t_kpt[..., :2] /= strides
+        area = xyxy2xywh(target_bboxes_px[masks] / strides[:, 0])[:, 2:].prod(1, keepdim=True)  # grid units
+        pred_kpt = pred_kpts[masks]
+
+        score = t_kpt[..., 2]
+        kpt_weight = score * (score >= self.kd.score_thresh)  # low-confidence teacher points fully masked
+        kd_kpt = self.keypoint_loss(pred_kpt, t_kpt, kpt_weight, area)
+
+        if pred_kpt.shape[-1] == 3:
+            kd_vis = self.bce_pose(pred_kpt[..., 2], score.clamp(0.0, 1.0))  # soft target: raw teacher score
+        else:
+            kd_vis = pred_kpt[..., :0].sum()
+        return kd_kpt, kd_vis
