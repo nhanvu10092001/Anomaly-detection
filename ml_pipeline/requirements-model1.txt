@@ -1,0 +1,9 @@
+ultralytics==8.4.180
+torch
+torchvision
+onnx
+onnxruntime
+onnxslim
+pycocotools
+transformers
+pytest
