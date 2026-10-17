@@ -58,3 +58,85 @@ def tiny_coco_with_images(tiny_coco, tmp_path):
     for im in json.loads(tiny_coco.read_text())["images"]:
         cv2.imwrite(str(img_dir / im["file_name"]), np.zeros((H, W, 3), np.uint8))
     return tiny_coco, img_dir
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Tiny YOLO-pose dataset (Ultralytics layout) for PoseKDTrainer tests.
+# ---------------------------------------------------------------------------------------------------------------
+COCO_FLIP_IDX = [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15]
+YOLO_IMG = 320
+# Stick-figure template (x, y) in units of person height, COCO keypoint order (left = person's left).
+_STICK = np.array(
+    [
+        [0.00, -0.45], [0.03, -0.47], [-0.03, -0.47], [0.06, -0.45], [-0.06, -0.45],  # nose, eyes, ears
+        [0.12, -0.30], [-0.12, -0.30], [0.18, -0.10], [-0.18, -0.10], [0.20, 0.05], [-0.20, 0.05],  # arms
+        [0.08, 0.05], [-0.08, 0.05], [0.09, 0.25], [-0.09, 0.25], [0.10, 0.45], [-0.10, 0.45],  # legs
+    ]
+)
+_BONES = [(5, 6), (5, 7), (7, 9), (6, 8), (8, 10), (5, 11), (6, 12), (11, 12), (11, 13), (13, 15), (12, 14), (14, 16)]
+
+
+def _stick_person(rng, ann_id):
+    from ml_pipeline.models.compression.coco_pose_labels import Instance
+
+    h = rng.uniform(120, 200)
+    cx = rng.uniform(0.25 * h + 5, YOLO_IMG - 0.25 * h - 5)
+    cy = rng.uniform(0.5 * h + 5, YOLO_IMG - 0.5 * h - 5)
+    xy = _STICK * h + [cx, cy]
+    kpts = np.concatenate([xy, np.full((17, 1), 2.0)], axis=1)
+    x0, y0 = xy.min(0) - 6
+    x1, y1 = xy.max(0) + 6
+    return Instance(ann_id, np.array([x0, y0, x1 - x0, y1 - y0]), kpts)
+
+
+def _draw_person(img, inst):
+    pts = inst.keypoints[:, :2].round().astype(int)
+    for a, b in _BONES:
+        cv2.line(img, tuple(pts[a]), tuple(pts[b]), (255, 255, 255), 3)
+    cv2.circle(img, tuple(pts[0]), 10, (255, 255, 255), 2)
+
+
+@pytest.fixture
+def tiny_yolo_dataset(tmp_path):
+    """data YAML path: 4 train + 2 val noisy 320x320 images with stick figures.
+
+    Train labels carry 34 keypoints (17 GT + 17 teacher == GT, score 1.0); val labels carry 17.
+    """
+    import yaml
+
+    from ml_pipeline.models.compression.coco_pose_labels import format_label_line
+
+    rng = np.random.default_rng(0)
+    root = tmp_path / "yolo_ds"
+    ann_id = 0
+    for split, n_img in (("train", 4), ("val", 2)):
+        img_dir, lbl_dir = root / "images" / split, root / "labels" / split
+        img_dir.mkdir(parents=True)
+        lbl_dir.mkdir(parents=True)
+        for i in range(n_img):
+            img = rng.integers(0, 120, (YOLO_IMG, YOLO_IMG, 3), dtype=np.uint8)
+            lines = []
+            for _ in range(int(rng.integers(1, 3))):
+                ann_id += 1
+                inst = _stick_person(rng, ann_id)
+                _draw_person(img, inst)
+                teacher = None
+                if split == "train":
+                    teacher = np.concatenate([inst.keypoints[:, :2], np.ones((17, 1))], axis=1)
+                lines.append(format_label_line(inst, YOLO_IMG, YOLO_IMG, teacher))
+            stem = f"{split}_{i:03d}"
+            cv2.imwrite(str(img_dir / f"{stem}.jpg"), img)
+            (lbl_dir / f"{stem}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    cfg = {
+        "path": str(root),
+        "train": "images/train",
+        "val": "images/val",
+        "kpt_shape": [17, 3],
+        "kd_kpt_shape": [34, 3],
+        "flip_idx": COCO_FLIP_IDX,
+        "names": {0: "person"},
+    }
+    p = root / "data.yaml"
+    p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+    return p
