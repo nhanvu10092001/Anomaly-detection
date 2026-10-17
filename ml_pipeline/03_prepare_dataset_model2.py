@@ -190,12 +190,13 @@ def _flip_window_34(w: np.ndarray) -> np.ndarray:
 
 def _is_valid_fall_window(w: np.ndarray) -> bool:
     """
-    Kiểm tra cửa sổ (30, 34) có thực sự chứa tư thế mất thăng bằng / ngã / nằm sàn hay không.
+    Kiểm tra cửa sổ (30, 34) có thực sự chứa QUÁ TRÌNH TÉ NGÃ ĐỘNG HỌC (Active Fall Transition) hay không.
     Loại bỏ:
       1. Các Track ID nhiễu trên đồ vật nền (ghế, cây treo đồ đứng yên suốt video).
       2. Các cửa sổ đầu cú ngã khi người vẫn đang đứng thẳng hoàn toàn trong phần lớn cửa sổ.
       3. Các cửa sổ hậu cú ngã khi người đã đứng dậy hoàn toàn ở cuối cửa sổ.
-      4. Các cửa sổ ngồi/nghiêng tĩnh không có chuyển động sụp đổ (drop) thực sự nếu chưa nằm hẳn.
+      4. Các cửa sổ đang nằm tĩnh (post-fall static lying) hoặc hạ người nằm xuống từ từ có kiểm soát
+         để tránh việc model học nhầm "cứ tư thế nằm ngang = ngã".
     """
     if PosePreprocessor.is_upright_standing_window(w):
         return False
@@ -203,7 +204,7 @@ def _is_valid_fall_window(w: np.ndarray) -> bool:
     pts = w.reshape(30, 17, 2)
     sh_y = 0.5 * (pts[:, 5, 1] + pts[:, 6, 1])
     sh_x = 0.5 * (pts[:, 5, 0] + pts[:, 6, 0])
-    head_y = np.mean(pts[:, 0:5, 1], axis=1)
+    head_y = np.min(pts[:, 0:5, 1], axis=1)
     ank_y = 0.5 * (pts[:, 15, 1] + pts[:, 16, 1])
 
     # Frame không còn đứng thẳng khi vai hạ thấp, thân nghiêng ngang mạnh, đầu chúc xuống hoặc chân nằm ngang
@@ -219,15 +220,27 @@ def _is_valid_fall_window(w: np.ndarray) -> bool:
     ):
         return False
 
-    # Kiểm tra động học: phải là đang sụp đổ xuống (drop_sh_y hoặc vận tốc lớn) hoặc đã nằm ngang sàn thực sự
-    drop_sh_y = float(np.max(sh_y[10:]) - np.min(sh_y[:15]))
-    max_v_sh = float(np.max(np.diff(sh_y)))
-    is_lying_flat = bool(
-        float(np.median(sh_y[-10:])) > -0.35
-        and float(np.median(ank_y[-10:])) < 0.55
-        and float(np.median(head_y[-10:])) > -0.45
-    )
-    if not is_lying_flat and drop_sh_y < 0.18 and max_v_sh < 0.12:
+    def _med3(arr_1d: np.ndarray) -> np.ndarray:
+        pad = np.pad(arr_1d, 1, mode="edge")
+        return np.median(np.stack([pad[:-2], pad[1:-1], pad[2:]], axis=-1), axis=-1)
+
+    sh_y_m = _med3(sh_y)
+    sh_x_m = _med3(sh_x)
+    head_y_m = _med3(head_y)
+
+    # Phải bắt đầu từ tư thế cao (đứng hoặc ngồi thẳng) ở đầu cửa sổ, không nhận cửa sổ đã nằm sẵn từ đầu
+    if float(np.percentile(sh_y_m[:14], 20)) > -0.58:
+        return False
+
+    drop_sh_y = float(np.median(sh_y_m[-6:]) - np.percentile(sh_y_m[:12], 25))
+    drop_head_y = float(np.median(head_y_m[-6:]) - np.percentile(head_y_m[:12], 25))
+    v4_sh = float(np.max(sh_y_m[4:] - sh_y_m[:-4]))
+    v4_head = float(np.max(head_y_m[4:] - head_y_m[:-4]))
+    v4_sh_x = float(np.max(np.abs(sh_x_m[4:] - sh_x_m[:-4])))
+
+    if drop_sh_y < 0.24 and drop_head_y < 0.30:
+        return False
+    if v4_sh < 0.25 and v4_head < 0.30 and v4_sh_x < 0.32:
         return False
 
     return True
@@ -240,13 +253,14 @@ def _build_standing_webcam_augmentations(
 ) -> list[np.ndarray]:
     """
     Tạo các mẫu tăng cường (Augmentation) cho các tư thế SINH HOẠT BÌNH THƯỜNG (NORMAL),
-    bao gồm cả các Hard Negatives (ngồi nghiêng, cúi gập sâu, nằm nghỉ tĩnh trên ghế/sofa):
+    bao gồm cả các Hard Negatives (ngồi nghiêng, cúi gập sâu, nằm xuống tự nhiên có kiểm soát, nằm nghỉ tĩnh):
       0. Đứng thẳng / đứng yên có dao động tự nhiên nhỏ (micro-sway) trước camera.
       1. Đứng hoặc ngồi xuống trước webcam bị khuất phần thân dưới (chân/đầu gối/hông chạm mép dưới ảnh).
       2. Đứng vẫy tay / giơ tay / gãi đầu / cử động hai tay trong khi trục cơ thể vẫn đứng thẳng.
       3. Ngồi xuống ghế (Standing-to-Sitting transition) & Đang ngồi trên ghế / sofa (ngồi thẳng, cúi nhẹ, ngả lưng).
       4. Đứng trụ trên hai chân nhưng cúi gập thắt lưng nhặt đồ / buộc dây giày (Standing Waist-Bend).
-      5. Hard Negatives: Ngồi tựa nghiêng sâu trước webcam hoặc nằm nghỉ tĩnh trên ghế/sofa (không có gia tốc ngã).
+      5. Hard Negatives tĩnh: Ngồi tựa nghiêng sâu trước webcam, ngồi xổm hoặc nằm nghỉ tĩnh trên ghế/sofa.
+      6. Nằm xuống tự nhiên có kiểm soát (Controlled Natural Lie-Down: Stand->Sit->Lie, Sit->Lie, Post-Lie Settling).
     """
     rng = np.random.default_rng(seed)
     augmented: list[np.ndarray] = []
@@ -259,7 +273,7 @@ def _build_standing_webcam_augmentations(
 
     for i in range(num_samples):
         base = upright_windows[int(rng.integers(0, len(upright_windows)))].reshape(30, 17, 2).copy()
-        mode = i % 6
+        mode = i % 7
 
         if mode == 0:
             # Mode 0: Đứng yên / nhích nhẹ tại chỗ (Standing still with subtle sway)
@@ -396,13 +410,12 @@ def _build_standing_webcam_augmentations(
             seq[:, 16, 1] = ank_y_val
             seq += rng.normal(0.0, 0.018, size=seq.shape).astype(np.float32)
 
-        else:
-            # Mode 5: Hard Negatives — Ngồi ngả lưng sâu / nghiêng người / ngồi xổm / nằm nghỉ tĩnh trên sofa (không có cú rơi)
+        elif mode == 5:
+            # Mode 5: Hard Negatives tĩnh — Ngồi ngả lưng sâu / nghiêng người / ngồi xổm / nằm nghỉ tĩnh trên sofa (không có cú rơi)
             anchor = base[int(rng.integers(0, 30))].copy()
             seq = np.repeat(anchor[np.newaxis, :, :], 30, axis=0)
             sub_type = i % 3
             if sub_type == 0:
-                # Ngồi nghiêng sâu / tỳ cằm lên bàn trước webcam
                 sh_x_val = float(rng.uniform(-0.82, 0.82))
                 sh_y_val = float(rng.uniform(-0.58, -0.22))
                 head_y_val = sh_y_val - float(rng.uniform(0.12, 0.35))
@@ -410,7 +423,6 @@ def _build_standing_webcam_augmentations(
                 ank_y_val = knee_y_val + float(rng.uniform(0.25, 0.75))
                 leg_x_val = float(rng.uniform(-0.65, 0.65))
             elif sub_type == 1:
-                # Ngồi xổm (squat) hoặc ngồi bệt gấp gối
                 sh_x_val = float(rng.uniform(-0.55, 0.55))
                 sh_y_val = float(rng.uniform(-0.65, -0.25))
                 head_y_val = sh_y_val - float(rng.uniform(0.18, 0.38))
@@ -418,13 +430,12 @@ def _build_standing_webcam_augmentations(
                 ank_y_val = float(rng.uniform(0.35, 0.85))
                 leg_x_val = float(rng.uniform(-0.50, 0.50))
             else:
-                # Nằm nghỉ tĩnh trên ghế dài / sofa suốt cả cửa sổ 30 frames (vận tốc rơi ~ 0)
                 sh_x_val = float(rng.uniform(-0.95, 0.95))
-                sh_y_val = float(rng.uniform(-0.38, 0.08))
+                sh_y_val = float(rng.uniform(-0.38, 0.12))
                 head_y_val = sh_y_val - float(rng.uniform(0.05, 0.25))
                 knee_y_val = float(rng.uniform(-0.15, 0.35))
                 ank_y_val = knee_y_val + float(rng.uniform(-0.10, 0.45))
-                leg_x_val = -sh_x_val * float(rng.uniform(0.5, 1.1))
+                leg_x_val = -sh_x_val * float(rng.uniform(0.5, 1.25))
 
             drift_x = float(rng.uniform(-0.04, 0.04)) * np.sin(t_axis)
             drift_y = float(rng.uniform(-0.03, 0.03)) * np.cos(t_axis)
@@ -453,6 +464,89 @@ def _build_standing_webcam_augmentations(
             seq[:, 16, 0] = leg_x_val + 0.18
             seq[:, 15, 1] = ank_y_val
             seq[:, 16, 1] = ank_y_val
+            seq += rng.normal(0.0, 0.015, size=seq.shape).astype(np.float32)
+
+        else:
+            # Mode 6: Quá trình Nằm Xuống Tự Nhiên Có Kiểm Soát (Controlled Natural Lie-Down Transition: Stand->Sit->Lie / Sit->Lie / Lie-Settling)
+            anchor = base[int(rng.integers(0, 30))].copy()
+            seq = np.repeat(anchor[np.newaxis, :, :], 30, axis=0)
+            direction = -1.0 if (i % 2 == 0) else 1.0
+            sub_lie = i % 3
+
+            if sub_lie == 0:
+                # 6A: Từ ngồi trên giường/ghế/sàn từ từ ngả lưng nằm xuống (Sit -> Lie)
+                sh_y_start = float(rng.uniform(-0.84, -0.58))
+                sh_x_start = direction * float(rng.uniform(0.0, 0.28))
+                kn_y_start = float(rng.uniform(0.10, 0.48))
+                ak_y_start = float(rng.uniform(0.65, 1.08))
+                t0 = float(rng.uniform(0.0, 0.28))
+                dur = float(rng.uniform(0.55, 0.90))
+            elif sub_lie == 1:
+                # 6B: Đứng -> Ngồi hạ trọng tâm -> Nằm xuống êm (2-stage Stand -> Sit -> Lie)
+                sh_y_start = float(rng.uniform(-0.98, -0.82))
+                sh_x_start = 0.0
+                kn_y_start = float(rng.uniform(0.45, 0.72))
+                ak_y_start = float(rng.uniform(1.00, 1.38))
+                t0 = float(rng.uniform(0.05, 0.20))
+                dur = float(rng.uniform(0.65, 0.95))
+            else:
+                # 6C: Nửa sau quá trình nằm xuống và ổn định tư thế trên giường/sàn (Lie-Trans / Settling)
+                sh_y_start = float(rng.uniform(-0.62, -0.25))
+                sh_x_start = direction * float(rng.uniform(0.32, 0.68))
+                kn_y_start = float(rng.uniform(0.05, 0.35))
+                ak_y_start = float(rng.uniform(0.25, 0.75))
+                t0 = 0.0
+                dur = float(rng.uniform(0.45, 0.85))
+
+            phase_u = np.clip((ramp - t0) / dur, 0.0, 1.0)
+            # Đường cong S-curve mượt (cosine easing) đặc trưng cho chuyển động chủ động có kiểm soát cơ bắp
+            alpha_lie = (0.5 * (1.0 - np.cos(np.pi * phase_u))).astype(np.float32)
+
+            sh_x_end = direction * float(rng.uniform(0.68, 0.96))
+            sh_y_end = float(rng.uniform(-0.26, 0.12))
+            sh_x_curve = sh_x_start * (1.0 - alpha_lie) + sh_x_end * alpha_lie
+            sh_y_curve = sh_y_start * (1.0 - alpha_lie) + sh_y_end * alpha_lie
+
+            # Phản xạ giữ cổ khi nằm xuống tự nhiên: đầu luôn cao hơn vai một khoảng ổn định
+            neck_lift = float(rng.uniform(0.11, 0.26))
+            head_y_curve = sh_y_curve - neck_lift
+            head_x_curve = sh_x_curve * float(rng.uniform(1.12, 1.28))
+
+            kn_x_end = -direction * float(rng.uniform(0.42, 0.78))
+            kn_y_end = float(rng.uniform(-0.12, 0.25))
+            ak_x_end = -direction * float(rng.uniform(0.85, 1.38))
+            ak_y_end = float(rng.uniform(0.02, 0.45))
+
+            kn_x_curve = (-direction * 0.22) * (1.0 - alpha_lie) + kn_x_end * alpha_lie
+            kn_y_curve = kn_y_start * (1.0 - alpha_lie) + kn_y_end * alpha_lie
+            ak_x_curve = (-direction * 0.25) * (1.0 - alpha_lie) + ak_x_end * alpha_lie
+            ak_y_curve = ak_y_start * (1.0 - alpha_lie) + ak_y_end * alpha_lie
+
+            for h_idx in range(5):
+                seq[:, h_idx, 0] = head_x_curve + (h_idx - 2) * 0.03
+                seq[:, h_idx, 1] = head_y_curve
+            seq[:, 5, 0] = sh_x_curve - 0.16
+            seq[:, 6, 0] = sh_x_curve + 0.16
+            seq[:, 5, 1] = sh_y_curve
+            seq[:, 6, 1] = sh_y_curve
+            seq[:, 7, 0] = sh_x_curve - 0.12
+            seq[:, 8, 0] = sh_x_curve + 0.12
+            seq[:, 7, 1] = sh_y_curve + 0.34
+            seq[:, 8, 1] = sh_y_curve + 0.34
+            seq[:, 9, 0] = sh_x_curve - 0.05
+            seq[:, 10, 0] = sh_x_curve + 0.05
+            seq[:, 9, 1] = sh_y_curve + 0.54
+            seq[:, 10, 1] = sh_y_curve + 0.54
+            seq[:, 11, :] = [-0.16, 0.0]
+            seq[:, 12, :] = [0.16, 0.0]
+            seq[:, 13, 0] = kn_x_curve - 0.10
+            seq[:, 14, 0] = kn_x_curve + 0.10
+            seq[:, 13, 1] = kn_y_curve
+            seq[:, 14, 1] = kn_y_curve
+            seq[:, 15, 0] = ak_x_curve - 0.10
+            seq[:, 16, 0] = ak_x_curve + 0.10
+            seq[:, 15, 1] = ak_y_curve
+            seq[:, 16, 1] = ak_y_curve
             seq += rng.normal(0.0, 0.015, size=seq.shape).astype(np.float32)
 
         w_aug = np.clip(seq.reshape(30, 34), -3.0, 3.0).astype(np.float32)

@@ -118,19 +118,27 @@ def run_supervised_pipeline(data_path="ml_pipeline/data/dataset_le2i_mixed.npz",
     x_train_fall_flipped = np.array([_flip_window_34(w) for w in x_train_fall], dtype=np.float32)
     x_train_fall = np.concatenate([x_train_fall, x_train_fall_flipped], axis=0)
 
-    # 2. Bổ sung Hard-Negative Normal Augmentations (ngồi nghiêng, cúi sâu nhặt đồ, ngồi xổm, nằm nghỉ tĩnh không rơi)
+    # 2. Bổ sung Hard-Negative Normal Augmentations (ngồi nghiêng, cúi sâu nhặt đồ, ngồi xổm, nằm nghỉ tĩnh & quá trình tự nằm xuống từ từ)
     upright_pool = [w for w in x_train_norm if PosePreprocessor.is_upright_standing_window(w)]
     hard_neg_train = np.array(
-        _build_standing_webcam_augmentations(upright_pool, num_samples=2400, seed=42),
+        _build_standing_webcam_augmentations(upright_pool, num_samples=3500, seed=42),
         dtype=np.float32,
     )
     hard_neg_val = np.array(
-        _build_standing_webcam_augmentations(upright_pool, num_samples=450, seed=101),
+        _build_standing_webcam_augmentations(upright_pool, num_samples=700, seed=101),
+        dtype=np.float32,
+    )
+    hard_neg_test = np.array(
+        _build_standing_webcam_augmentations(upright_pool, num_samples=350, seed=202),
         dtype=np.float32,
     )
     x_train_norm = np.concatenate([x_train_norm, hard_neg_train], axis=0)
     x_val_norm = np.concatenate([x_val_norm, hard_neg_val], axis=0)
-    print(f"-> Đã bổ sung {len(hard_neg_train)} mẫu Hard-Negative Normal vào Train và {len(hard_neg_val)} vào Val.")
+    x_test_norm = np.concatenate([x_test_norm, hard_neg_test], axis=0)
+    print(
+        f"-> Đã bổ sung {len(hard_neg_train)} mẫu Hard-Negative Normal vào Train, "
+        f"{len(hard_neg_val)} vào Val, và {len(hard_neg_test)} vào Test."
+    )
 
     print(f"-> Dữ liệu Train: {len(x_train_norm)} Normal | {len(x_train_fall)} Fall")
     print(f"-> Dữ liệu Val:   {len(x_val_norm)} Normal | {len(x_val_fall)} Fall")
