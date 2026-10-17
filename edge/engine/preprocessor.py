@@ -154,22 +154,23 @@ class PosePreprocessor:
         torso_vec = (mid_hip - mid_shoulder) / max(torso_size, 15.0)
 
         # 3. Nội suy giải phẫu học cho khớp gối (13, 14) và cổ chân (15, 16)
+        strict_upright_torso = upper_upright and (abs(torso_dx) < 0.65 * max(raw_torso_size, 15.0))
         for hip_i, knee_i, ank_i in ((11, 13, 15), (12, 14, 16)):
             hip_pt = pts[hip_i]
-            knee_missing = not is_valid(knee_i, 0.35)
-            knee_clamped = upper_upright and (
+            knee_missing = not is_valid(knee_i, 0.30)
+            knee_clamped = strict_upright_torso and (
                 (pts[knee_i, 1] - hip_pt[1] < 0.45 * torso_size)
                 and (abs(pts[knee_i, 0] - hip_pt[0]) < 0.65 * torso_size)
                 and (not is_valid(ank_i, 0.50) or pts[ank_i, 1] > 440.0 or pts[ank_i, 1] - hip_pt[1] < 0.85 * torso_size)
             )
             if knee_missing or knee_clamped:
-                if upper_upright:
+                if strict_upright_torso:
                     pts[knee_i] = np.array([hip_pt[0], hip_pt[1] + 0.73 * torso_size], dtype=np.float32)
                 elif not is_valid(knee_i, 0.15):
                     pts[knee_i] = hip_pt + 0.73 * torso_size * torso_vec
 
-            ank_missing = not is_valid(ank_i, 0.35)
-            ank_clamped = upper_upright and (
+            ank_missing = not is_valid(ank_i, 0.30)
+            ank_clamped = strict_upright_torso and (
                 (
                     (pts[ank_i, 1] - pts[knee_i, 1] < 0.35 * torso_size)
                     or (pts[ank_i, 1] - hip_pt[1] < 0.85 * torso_size)
@@ -177,7 +178,7 @@ class PosePreprocessor:
                 and (abs(pts[ank_i, 0] - hip_pt[0]) < 0.75 * torso_size)
             )
             if ank_missing or ank_clamped:
-                if upper_upright:
+                if strict_upright_torso:
                     pts[ank_i] = np.array(
                         [pts[knee_i, 0], max(pts[knee_i, 1] + 0.69 * torso_size, hip_pt[1] + 1.42 * torso_size)],
                         dtype=np.float32,
@@ -204,8 +205,10 @@ class PosePreprocessor:
     @staticmethod
     def compute_upright_posture_factor(window_30x34: np.ndarray) -> float:
         """
-        Kiểm tra sinh cơ học (Biomechanical Posture Verification) trên cửa sổ 30 frames (3.0s):
-        Nhận diện 3 nhóm tư thế bình thường (Đứng/đi bộ, Ngồi ghế/sofa, Đứng trụ 2 chân cúi nhặt đồ).
+        Kiểm tra sinh cơ học & động học (Biomechanical & Kinematic Posture Verification) trên cửa sổ 30 frames (3.0s):
+        1. Nhận diện các nhóm tư thế sinh hoạt bình thường (Đứng/đi bộ, Ngồi ghế/sofa/webcam, Đứng trụ cúi nhặt đồ, Ngồi xổm).
+        2. Kiểm tra động học quá trình rơi (Drop Transition): triệt tiêu báo giả nếu tư thế đứng yên/ngồi nghiêng tĩnh
+           hoặc chỉ bị nhiễu khớp 1-2 frames rồi trở lại tư thế thẳng.
         """
         if window_30x34 is None or len(window_30x34) == 0:
             return 1.0
@@ -250,7 +253,16 @@ class PosePreprocessor:
             & (np.abs(knee[:, 0]) < 0.90)
         )
 
-        frm_normal = frm_standing | frm_sitting | frm_bending_on_legs
+        frm_squat_or_lean_sit = (
+            (sh[:, 1] < -0.05)
+            & (head_y < sh[:, 1] + 0.12)
+            & (head_y < -0.35)
+            & (ank[:, 1] > 0.15)
+            & (body_dy > 0.55)
+            & (np.abs(sh[:, 0]) < 0.72)
+        )
+
+        frm_normal = frm_standing | frm_sitting | frm_bending_on_legs | frm_squat_or_lean_sit
 
         n_frames = len(w)
         recent_n = min(8, n_frames)
@@ -263,14 +275,51 @@ class PosePreprocessor:
         ):
             return 0.05
 
-        frm_upright_or_seated = frm_standing | frm_sitting
+        frm_upright_or_seated = frm_standing | frm_sitting | frm_squat_or_lean_sit
         if (
             float(np.mean(frm_upright_or_seated[-recent_n:])) >= 0.875
             and float(np.mean(frm_upright_or_seated[-tail_n:])) >= 1.0
-            and float(np.mean(sh[-tail_n:, 1])) < -0.20
-            and float(np.mean(head_y[-tail_n:])) < -0.55
+            and float(np.mean(sh[-tail_n:, 1])) < -0.18
+            and float(np.mean(head_y[-tail_n:])) < -0.45
         ):
             return 0.08
+
+        # Kiểm tra động học với bộ lọc trung vị 3 frames (chống nhiễu nhảy khớp đơn lẻ):
+        if n_frames >= 12:
+            sh_y_pad = np.pad(sh[:, 1], 1, mode="edge")
+            sh_y_med3 = np.median(
+                np.stack([sh_y_pad[:-2], sh_y_pad[1:-1], sh_y_pad[2:]], axis=-1),
+                axis=-1,
+            )
+            head_y_pad = np.pad(head_y, 1, mode="edge")
+            head_y_med3 = np.median(
+                np.stack([head_y_pad[:-2], head_y_pad[1:-1], head_y_pad[2:]], axis=-1),
+                axis=-1,
+            )
+            head_k = min(8, n_frames // 3)
+            tail_k = min(6, n_frames // 3)
+            drop_sh_y = float(np.median(sh_y_med3[-tail_k:]) - np.median(sh_y_med3[:head_k]))
+            drop_head_y = float(np.median(head_y_med3[-tail_k:]) - np.median(head_y_med3[:head_k]))
+            max_v_sh = float(np.max(np.diff(sh_y_med3)))
+            sh_y_range = float(np.ptp(sh_y_med3))
+
+            # Nếu ở cuối cửa sổ trục thân trên đã đứng thẳng (sh_y < -0.78, head_y < -0.82) -> không phải ngã
+            if (
+                float(np.median(sh_y_med3[-tail_k:])) < -0.78
+                and float(np.median(head_y_med3[-tail_k:])) < -0.82
+                and float(np.median(ank[-tail_k:, 1])) > 0.65
+            ):
+                return 0.06
+
+            if (
+                drop_sh_y < 0.16
+                and drop_head_y < 0.18
+                and max_v_sh < 0.15
+                and sh_y_range < 0.24
+                and float(np.median(sh_y_med3[-tail_k:])) < 0.05
+                and float(np.median(head_y_med3[-tail_k:])) < -0.15
+            ):
+                return 0.06
 
         return 1.0
 
