@@ -22,7 +22,7 @@ buzzer_gpio_pin: null
 # ---- AI Inference Engine (3-Stage Multi-Person Pipeline) ----
 sliding_window_size: 30
 num_keypoints: 17
-video_source: 0                  # Thiết bị camera thực tế (/dev/video0 hoặc đường dẫn RTSP/HTTP stream)
+video_source: data/ur_fall_dataset/fall-01-cam0.mp4  # Video té ngã thực tế từ dataset UR Fall (tự động lặp lại)
 
 debounce_window: 5
 debounce_min: 3
@@ -44,7 +44,7 @@ tracker_min_hits: 1
 track_ttl_sec: 3.0
 
 # Stage 2: Per-Person Temporal Skeleton Fall Detection (ONNX INT8)
-default_anomaly_model: supervised_classifier
+default_anomaly_model: pruned_student
 anomaly_models:
   supervised_classifier:
     name: Supervised 1D-CNN Classifier INT8 (ONNX Runtime)

@@ -22,8 +22,8 @@ services:
     command: python edge_agent.py
     environment:
       - PYTHONUNBUFFERED=1
-    devices:
-      - /dev/video0:/dev/video0
+    # devices:
+    #   - /dev/video0:/dev/video0
     volumes:
       - ./edge:/app
     deploy:
@@ -104,7 +104,7 @@ services:
   # 5. OBJECT STORAGE (MINIO - S3 COMPATIBLE CHO SNAPSHOTS)
   # =================================================================
   file-storage:
-    image: quay.io/minio/minio:latest
+    image: cgr.dev/chainguard/minio:latest
     container_name: aiot-minio-storage
     restart: unless-stopped
     networks:

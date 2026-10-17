@@ -101,6 +101,12 @@ class InferencePipeline:
 
         src = self.video_source
         src_val = int(src) if str(src).isdigit() else src
+        if not str(src).isdigit():
+            from yaml_config import resolve_asset_path
+            resolved = resolve_asset_path(str(src))
+            if os.path.exists(resolved):
+                src_val = resolved
+
         try:
             if isinstance(src_val, int) and os.name != "nt":
                 cap = cv2.VideoCapture(src_val, cv2.CAP_V4L2)
@@ -332,13 +338,17 @@ class InferencePipeline:
 
         if self.cap is not None and self.cap.isOpened():
             ret, raw_frame = self.cap.read()
+            if (not ret or raw_frame is None) and not str(self.video_source).isdigit():
+                # Tự động tua lại đầu video để lặp lại liên tục cho buổi demo
+                self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                ret, raw_frame = self.cap.read()
+
             if ret and raw_frame is not None:
                 h, w = raw_frame.shape[:2]
                 if w != 640 or h != 480:
                     raw_frame = cv2.resize(raw_frame, (640, 480))
                 return self._run_3stage_on_frame(raw_frame, now, t_start)
             else:
-                # Mất kết nối với camera vật lý -> đóng để chu kỳ sau tự động mở lại
                 self.cap.release()
                 self.cap = None
 
