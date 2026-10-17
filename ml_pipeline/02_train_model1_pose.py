@@ -1,139 +1,128 @@
 """
-Pipeline Step 2: Huấn luyện, Lượng tử hóa và Đánh giá Model 1 (YOLOv8-pose)
-- Áp dụng Offline Knowledge Distillation từ ViTPose-Huge (Teacher) sang YOLOv8n-pose (Student)
-- Cố định kích thước ảnh huấn luyện và xuất ở imgsz=320
-- Đánh giá chất lượng (mAP) trực tiếp ngay sau khi huấn luyện xong
-- Xuất sang ONNX FP32 và ONNX Runtime INT8 (Dynamic Quantization)
-- Tự động đồng bộ các checkpoint sinh ra vào edge/assets/checkpoints/
+Pipeline Step 2: KD-aware training + ONNX/INT8 export of Model 1 (YOLOv8n-pose, 17 keypoints, imgsz=320).
+
+- Student is trained with real knowledge distillation from cached ViTPose-Huge keypoints (PoseKDTrainer).
+- E1 baseline = `--no-kd` (kd weight 0): same trainer, same 34-keypoint labels, only the KD weight differs.
+- ONNX (opset 14, simplified) + ONNX Runtime dynamic INT8 are written next to best.pt in the run directory.
+- edge/assets/checkpoints/ is only touched with `--deploy`.
 """
 
-import os
-import gc
-import time
-import shutil
 import argparse
-import torch
-from ultralytics import YOLO
+import functools
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from ultralytics import YOLO  # noqa: E402
+
+from ml_pipeline.models.compression.kd_trainer import PoseKDTrainer  # noqa: E402
+from ml_pipeline.models.compression.yolo_distillation_loss import KDConfig  # noqa: E402
+
+EDGE_NAMES = {"best_pt": "yolov8n-pose.pt", "onnx": "yolov8n-pose.onnx", "int8": "yolov8n-pose_int8.onnx"}
+
+
+def deploy_checkpoints(paths: dict, checkpoints_dir: str) -> None:
+    """Copy best.pt / .onnx / _int8.onnx into ``checkpoints_dir`` under the filenames edge expects."""
+    dst = Path(checkpoints_dir)
+    dst.mkdir(parents=True, exist_ok=True)
+    for key, name in EDGE_NAMES.items():
+        shutil.copy(paths[key], dst / name)
+
 
 def train_and_compress_model1(
-    data_yaml: str = "ml_pipeline/data/coco-pose.yaml",
-    student_weights: str = "edge/assets/checkpoints/yolov8n-pose.pt",
-    epochs: int = 15,
-    batch_size: int = 16,
-    img_size: int = 320,
-    checkpoints_dir: str = "edge/assets/checkpoints"
-):
-    print("==========================================================================")
-    print("   [STEP 2] HUẤN LUYỆN, LƯỢNG TỬ HÓA VÀ ĐÁNH GIÁ MODEL 1 (YOLO POSE)      ")
-    print(f"   Kích thước ảnh mặc định (imgsz) xuyên suốt: {img_size}x{img_size}   ")
-    print("==========================================================================\n")
+    data_yaml: str,
+    model: str = "yolov8n-pose.pt",
+    epochs: int = 30,
+    batch: int = 64,
+    imgsz: int = 320,
+    seed: int = 0,
+    name: str = "e2_distill",
+    kd: KDConfig = KDConfig(),
+    project: str = "ml_pipeline/data/runs",
+    workers: int = 4,
+    deploy: bool = False,
+    checkpoints_dir: str = "edge/assets/checkpoints",
+    **train_overrides,
+) -> dict:
+    with open(data_yaml, encoding="utf-8") as f:
+        data_cfg = yaml.safe_load(f)
+    if "kd_kpt_shape" not in data_cfg:
+        raise ValueError(
+            f"{data_yaml} has no 'kd_kpt_shape' (34-keypoint train labels with teacher keypoints). Run "
+            "01_prepare_dataset_model1.py pass 2 (teacher merge) first; E1 (kd weight 0) must train on the "
+            "same 34-keypoint labels as E2."
+        )
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    os.makedirs(checkpoints_dir, exist_ok=True)
-    project_run_dir = os.path.abspath("ml_pipeline/data/runs")
-
-    # =========================================================================
-    # GIAI ĐOẠN 1: HUẤN LUYỆN STUDENT YOLOV8N-POSE (DISTILLATION)
-    # =========================================================================
-    print(f"-> [1/4] BẮT ĐẦU HUẤN LUYỆN STUDENT YOLOV8N-POSE ({epochs} Epochs)...")
-
-    # Import hàm kích hoạt hàm loss đặc biệt cho Distillation (nếu có sẵn)
-    try:
-        from ml_pipeline.models.compression.yolo_distillation_loss import enable_yolo_distillation
-        enable_yolo_distillation(distill_weight=0.5)
-        print("   ✓ Đã kích hoạt cơ chế v8PoseDistillationLoss!")
-    except ImportError:
-        print("   ⚠️ Không tìm thấy module yolo_distillation_loss, tiến hành Fine-tune tiêu chuẩn.")
-
-    student = YOLO(student_weights)
-    start_train = time.time()
-
-    # Bắt đầu vòng lặp huấn luyện
-    student.train(
+    print(f"[STEP 2] train '{name}' kd.weight={kd.weight} epochs={epochs} batch={batch} imgsz={imgsz} seed={seed}")
+    project = str(Path(project).resolve())
+    yolo = YOLO(model)
+    start = time.time()
+    yolo.train(
+        trainer=functools.partial(PoseKDTrainer, kd=kd),
         data=data_yaml,
         epochs=epochs,
-        batch=batch_size,
-        imgsz=img_size,
-        device=0 if torch.cuda.is_available() else "cpu",
-        workers=4,
-        project=project_run_dir,
-        name="vitpose_cached_distill",
-        exist_ok=True,
-        pretrained=True,
+        batch=batch,
+        imgsz=imgsz,
+        seed=seed,
+        deterministic=True,
         optimizer="AdamW",
-        lr0=0.01,
-        amp=True,
-        verbose=True
+        lr0=0.002,
+        workers=workers,
+        project=project,
+        name=name,
+        exist_ok=True,
+        **train_overrides,
     )
-    total_time = (time.time() - start_train) / 60
-    print(f"✓ Huấn luyện Model 1 hoàn tất trong {total_time:.1f} phút!\n")
+    print(f"training done in {(time.time() - start) / 60:.1f} min")
 
-    # =========================================================================
-    # GIAI ĐOẠN 2: EVALUATION (ĐÁNH GIÁ CHẤT LƯỢNG MÔ HÌNH)
-    # =========================================================================
-    print("-> [2/4] BẮT ĐẦU ĐÁNH GIÁ CHẤT LƯỢNG (EVALUATION)...")
-    best_pt = os.path.join(project_run_dir, "vitpose_cached_distill", "weights", "best.pt")
-    if not os.path.exists(best_pt):
-        print("   ⚠️ Không tìm thấy weights/best.pt, sẽ dùng lại trọng số đầu vào!")
-        best_pt = student_weights
+    best_pt = Path(yolo.trainer.best)
+    if not best_pt.exists():
+        raise FileNotFoundError(f"best.pt not found at {best_pt}")
 
-    # Đánh giá trực tiếp trên tập validation bằng imgsz đã định
-    eval_model = YOLO(best_pt)
-    metrics = eval_model.val(data=data_yaml, imgsz=img_size, task="pose")
-    map50_pose = metrics.pose.map50
-    map50_95_pose = metrics.pose.map
+    onnx_path = Path(YOLO(str(best_pt), task="pose").export(format="onnx", imgsz=imgsz, opset=14, simplify=True))
+    from onnxruntime.quantization import QuantType, quantize_dynamic
 
-    print(f"   ✓ Kết quả Đánh giá Pose Estimation (imgsz={img_size}):")
-    print(f"     - Pose mAP@50:    {map50_pose:.4f}")
-    print(f"     - Pose mAP@50-95: {map50_95_pose:.4f}")
+    int8_path = onnx_path.with_name(onnx_path.stem + "_int8.onnx")
+    quantize_dynamic(str(onnx_path), str(int8_path), weight_type=QuantType.QInt8)
 
-    if map50_pose < 0.50:
-        print("\n❌ CẢNH BÁO: Mô hình chưa đạt tiêu chuẩn chất lượng (mAP50 < 0.50). Vui lòng huấn luyện thêm!")
-    else:
-        print("\n✅ CHÚC MỪNG: Mô hình đã vượt qua Cổng Kiểm Định Chất Lượng (Evaluation Gate)!\n")
+    out = {"best_pt": str(best_pt), "onnx": str(onnx_path), "int8": str(int8_path)}
+    if deploy:
+        deploy_checkpoints(out, checkpoints_dir)
+        print(f"deployed checkpoints to {checkpoints_dir}")
+    return out
 
-    # =========================================================================
-    # GIAI ĐOẠN 3: LƯỢNG TỬ HÓA VÀ XUẤT ONNX
-    # =========================================================================
-    print("-> [3/4] XUẤT SANG ONNX FP32 VÀ LƯỢNG TỬ HÓA INT8...")
 
-    # Export sang ONNX FP32
-    onnx_path = eval_model.export(format="onnx", imgsz=img_size, opset=14, simplify=True)
+def parse_args(argv=None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--data", type=str, required=True)
+    p.add_argument("--model", type=str, default="yolov8n-pose.pt")
+    p.add_argument("--epochs", type=int, default=30)
+    p.add_argument("--batch", type=int, default=64)
+    p.add_argument("--imgsz", type=int, default=320)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--name", type=str, default="e2_distill")
+    p.add_argument("--kd-weight", type=float, default=1.0)
+    p.add_argument("--kd-score-thresh", type=float, default=0.3)
+    p.add_argument("--no-kd", action="store_true", help="E1 baseline: kd weight 0")
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--fraction", type=float, default=1.0)
+    p.add_argument("--deploy", action="store_true", help="copy results into edge/assets/checkpoints")
+    args = p.parse_args(argv)
+    if args.no_kd:
+        args.kd_weight = 0.0
+    return args
 
-    # Lượng tử hóa sang INT8
-    from onnxruntime.quantization import quantize_dynamic, QuantType
-    int8_path = onnx_path.replace(".onnx", "_int8.onnx")
-    quantize_dynamic(onnx_path, int8_path, weight_type=QuantType.QInt8)
-
-    size_pt_mb = os.path.getsize(best_pt) / (1024 * 1024)
-    size_int8_mb = os.path.getsize(int8_path) / (1024 * 1024)
-    print(f"   ✓ Model PyTorch gốc: {size_pt_mb:.2f} MB")
-    print(f"   ✓ Model ONNX INT8:   {size_int8_mb:.2f} MB (Tỷ lệ nén: {size_pt_mb / size_int8_mb:.2f}x)\n")
-
-    # =========================================================================
-    # GIAI ĐOẠN 4: ĐỒNG BỘ CHECKPOINTS SANG BACKEND
-    # =========================================================================
-    print("-> [4/4] ĐỒNG BỘ CHECKPOINTS SANG HỆ THỐNG BACKEND...")
-    shutil.copy(best_pt, os.path.join(checkpoints_dir, "yolov8n-pose.pt"))
-    if os.path.exists(onnx_path):
-        shutil.copy(onnx_path, os.path.join(checkpoints_dir, "yolov8n-pose.onnx"))
-    if os.path.exists(int8_path):
-        shutil.copy(int8_path, os.path.join(checkpoints_dir, "yolov8n-pose_int8.onnx"))
-
-    print(f"✓ Đã đồng bộ hoàn tất vào thư mục: {checkpoints_dir}/")
-    print("==========================================================================\n")
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--data", type=str, default="ml_pipeline/data/coco-pose.yaml")
-    parser.add_argument("--epochs", type=int, default=15)
-    parser.add_argument("--batch", type=int, default=16)
-    parser.add_argument("--imgsz", type=int, default=320)
-    args = parser.parse_args()
-
-    train_and_compress_model1(
-        data_yaml=args.data,
-        epochs=args.epochs,
-        batch_size=args.batch,
-        img_size=args.imgsz
+    a = parse_args()
+    result = train_and_compress_model1(
+        a.data, model=a.model, epochs=a.epochs, batch=a.batch, imgsz=a.imgsz, seed=a.seed, name=a.name,
+        kd=KDConfig(weight=a.kd_weight, score_thresh=a.kd_score_thresh), workers=a.workers, deploy=a.deploy,
+        fraction=a.fraction,
     )
+    print(result)

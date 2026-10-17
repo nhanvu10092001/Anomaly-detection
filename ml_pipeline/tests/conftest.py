@@ -139,8 +139,7 @@ def _draw_person(img, inst):
     cv2.circle(img, tuple(pts[0]), 10, (255, 255, 255), 2)
 
 
-@pytest.fixture
-def tiny_yolo_dataset(tmp_path):
+def build_tiny_yolo_dataset(base):
     """data YAML path: 4 train + 2 val noisy 320x320 images with stick figures.
 
     Train labels carry 34 keypoints (17 GT + 17 teacher == GT, score 1.0); val labels carry 17.
@@ -150,7 +149,7 @@ def tiny_yolo_dataset(tmp_path):
     from ml_pipeline.models.compression.coco_pose_labels import format_label_line
 
     rng = np.random.default_rng(0)
-    root = tmp_path / "yolo_ds"
+    root = Path(base) / "yolo_ds"
     ann_id = 0
     for split, n_img in (("train", 4), ("val", 2)):
         img_dir, lbl_dir = root / "images" / split, root / "labels" / split
@@ -183,3 +182,26 @@ def tiny_yolo_dataset(tmp_path):
     p = root / "data.yaml"
     p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
     return p
+
+
+@pytest.fixture
+def tiny_yolo_dataset(tmp_path):
+    return build_tiny_yolo_dataset(tmp_path)
+
+
+@pytest.fixture(scope="module")
+def tiny_yolo_dataset_module(tmp_path_factory):
+    return build_tiny_yolo_dataset(tmp_path_factory.mktemp("tiny_module"))
+
+
+@pytest.fixture(scope="module")
+def trained_tiny_run(tiny_yolo_dataset_module, tmp_path_factory):
+    """One 1-epoch CPU run of train_and_compress_model1 on the tiny dataset; returns its result dict."""
+    from ml_pipeline.tests.script_loader import load_script
+
+    train = load_script("02_train_model1_pose.py")
+    return train.train_and_compress_model1(
+        str(tiny_yolo_dataset_module), model="yolov8n-pose.yaml", epochs=1, batch=2, workers=0, device="cpu",
+        plots=False, project=str(tmp_path_factory.mktemp("runs")), name="tiny",
+        checkpoints_dir=str(tmp_path_factory.mktemp("edge_unused")),
+    )
