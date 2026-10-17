@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -58,6 +59,48 @@ def tiny_coco_with_images(tiny_coco, tmp_path):
     for im in json.loads(tiny_coco.read_text())["images"]:
         cv2.imwrite(str(img_dir / im["file_name"]), np.zeros((H, W, 3), np.uint8))
     return tiny_coco, img_dir
+
+
+class EchoTeacher:
+    """Returns the bbox centre for every keypoint, score 0.8."""
+
+    def predict(self, image, boxes_xywh):
+        c = boxes_xywh[:, :2] + boxes_xywh[:, 2:] / 2
+        return np.concatenate(
+            [np.repeat(c[:, None], 17, 1), np.full((len(c), 17, 1), 0.8)], 2
+        ).astype(np.float32)
+
+
+def make_kaggle_like_layout(tiny, tmp_path):
+    """(ann_dir, images_root) mimicking Kaggle COCO: annotations/ + images/{train2017,val2017}.
+
+    The same tiny JSON/images serve as both splits.
+    """
+    import shutil
+
+    ann_json, img_dir = tiny
+    ann_dir = tmp_path / "kaggle_ann"
+    ann_dir.mkdir()
+    for split in ("train2017", "val2017"):
+        shutil.copy(ann_json, ann_dir / f"person_keypoints_{split}.json")
+    images_root = tmp_path / "kaggle_images"
+    for split in ("train2017", "val2017"):
+        shutil.copytree(img_dir, images_root / split)
+    return ann_dir, images_root
+
+
+def write_echo_cache(path, ids_text):
+    """Teacher cache for the image ids listed (one per line) in ids_text, using EchoTeacher."""
+    from ml_pipeline.models.compression.coco_pose_labels import load_person_instances
+    from ml_pipeline.models.compression.vitpose_teacher import build_teacher_cache
+
+    path = Path(path)
+    ann_json = path.parent / "kaggle_ann" / "person_keypoints_train2017.json"
+    img_dir = path.parent / "kaggle_images" / "train2017"
+    recs = load_person_instances(ann_json)
+    ids = [int(t) for t in ids_text.split()]
+    build_teacher_cache(recs, ids, img_dir, EchoTeacher(), path)
+    return path
 
 
 # ---------------------------------------------------------------------------------------------------------------

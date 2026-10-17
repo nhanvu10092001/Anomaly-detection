@@ -1,21 +1,12 @@
 import numpy as np
 
 from ml_pipeline.models.compression.coco_pose_labels import load_person_instances
+from ml_pipeline.tests.conftest import EchoTeacher
 from ml_pipeline.models.compression.vitpose_teacher import (
     build_teacher_cache,
     evaluate_teacher_on_val,
     load_teacher_cache,
 )
-
-
-class EchoTeacher:
-    """Returns the bbox centre for every keypoint, score 0.8."""
-
-    def predict(self, image, boxes_xywh):
-        c = boxes_xywh[:, :2] + boxes_xywh[:, 2:] / 2
-        return np.concatenate(
-            [np.repeat(c[:, None], 17, 1), np.full((len(c), 17, 1), 0.8)], 2
-        ).astype(np.float32)
 
 
 class GTTeacher:
