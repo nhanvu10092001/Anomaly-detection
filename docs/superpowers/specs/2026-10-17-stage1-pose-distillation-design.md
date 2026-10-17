@@ -42,7 +42,7 @@ Mục tiêu: hiện thực đúng điều tài liệu mô tả, tức distill t�
 - **Bbox cho teacher là bbox ground truth của COCO** (bỏ `iscrowd=1`). Không cần detector riêng, và bbox ở đây là chính xác nhất có thể.
 - **Chạy teacher một lần (offline)** trên mọi người trong tập train con. Với mỗi người, lưu 17 điểm `(x, y, score)` theo tọa độ ảnh gốc. Chạy FP16, batch nhiều crop. Ước tính khoảng 55 nghìn người cho khoảng 20 nghìn ảnh, chạy dưới 1 giờ trên T4; builder đo thực tế.
 - **Kiểm tra teacher:** chạy ViTPose-Huge với bbox GT trên val2017 và tính keypoint AP bằng COCO eval. Kết quả phải xấp xỉ con số công bố (khoảng 0.79 trở lên). Nếu thấp hơn nhiều thì đang có lỗi tiền xử lý (crop/scale), phải sửa trước khi train.
-- Bonus: COCO có nhiều người chỉ có bbox mà không có keypoint (`num_keypoints=0`). Teacher vẫn dự đoán keypoint cho họ, nên student được học thêm ở những người mà nhãn gốc bỏ trống. Đây là một nguồn lợi thật của distill.
+- ~~Bonus: giữ người `num_keypoints=0` để học từ teacher.~~ **Cập nhật khi lập plan:** thí nghiệm chính bỏ những người này (giống `convert_coco` của Ultralytics), vì nếu giữ lại thì loss `kobj` gốc sẽ dạy E1 rằng keypoint của họ "không thấy", làm so sánh E1/E2 không công bằng. Phần này chuyển thành thí nghiệm phụ E3, chỉ làm nếu còn quota.
 
 ### 4.2 Cho nhãn teacher đi qua augmentation
 - Nhãn teacher được gắn **theo từng người**, cùng chỗ với nhãn gốc, nên mosaic, random perspective, flip… biến đổi nó y hệt keypoint GT. Không cần tắt augmentation.
@@ -78,7 +78,7 @@ Mục tiêu: hiện thực đúng điều tài liệu mô tả, tức distill t�
 ## 6. Dữ liệu
 
 - Tập train con: chọn ngẫu nhiên có seed khoảng **20.000 ảnh** có người từ `train2017`. Lưu danh sách ảnh ra file, dùng chung cho cache teacher, E1 và E2. Kích thước chính xác do builder chốt sau lần chạy thử đo tốc độ (1 epoch), sao cho T + cache + E1 + E2 + đánh giá nằm trong khoảng 30 giờ/tuần, mỗi lần chạy dưới 12 giờ.
-- Chuyển COCO JSON sang nhãn YOLO-pose (`ultralytics.data.converter.convert_coco(..., use_keypoints=True)` hoặc tương đương), giữ người có `num_keypoints=0` để KD dùng được. `flip_idx` giống `ml_pipeline/data/coco-pose-full.yaml`. Thứ tự người trong file nhãn phải khớp với thứ tự trong cache teacher (khớp theo annotation id).
+- Chuyển COCO JSON sang nhãn YOLO-pose (`ultralytics.data.converter.convert_coco(..., use_keypoints=True)` hoặc tương đương), bỏ người có `num_keypoints=0` (xem cập nhật ở 4.1). `flip_idx` giống `ml_pipeline/data/coco-pose-full.yaml`. Thứ tự người trong file nhãn phải khớp với thứ tự trong cache teacher (khớp theo annotation id).
 - `01_prepare_dataset_model1.py`: nhận đường dẫn Kaggle, tạo tập con, sinh nhãn và YAML. Bỏ đường dẫn mặc định đang hard-code `/home/si/...`.
 
 ## 7. Sản phẩm bàn giao (trên branch `feat/stage1-vitpose-distill`)
