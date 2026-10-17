@@ -22,6 +22,8 @@ services:
     command: python edge_agent.py
     environment:
       - PYTHONUNBUFFERED=1
+      # Nguồn video đầu vào: Mặc định là 0 (Webcam/Camera thực tế). Chạy video demo bằng cách đặt VIDEO_SOURCE=data/ur_fall_dataset/fall-01-cam0.mp4
+      - VIDEO_SOURCE=${VIDEO_SOURCE:-0}
     # devices:
     #   - /dev/video0:/dev/video0
     volumes:

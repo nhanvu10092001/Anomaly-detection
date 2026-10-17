@@ -22,7 +22,10 @@ buzzer_gpio_pin: null
 # ---- AI Inference Engine (3-Stage Multi-Person Pipeline) ----
 sliding_window_size: 30
 num_keypoints: 17
-video_source: data/ur_fall_dataset/fall-01-cam0.mp4  # Video té ngã thực tế từ dataset UR Fall (tự động lặp lại)
+# Nguồn video đầu vào (Video Source):
+# - Để demo bằng video: đặt đường dẫn file MP4 (vd: data/ur_fall_dataset/fall-01-cam0.mp4)
+# - Để demo bằng camera thực: đặt 0 (webcam mặc định), 1, hoặc "/dev/video0"
+video_source: 0
 
 debounce_window: 5
 debounce_min: 3

@@ -15,8 +15,9 @@ from .model_manager import ModelManager
 from .pipeline import InferencePipeline
 
 
-def build_edge_pipeline() -> InferencePipeline:
+def build_edge_pipeline(video_source: int | str | None = None) -> InferencePipeline:
     """Khởi tạo 3-Stage AI Inference Pipeline hoàn toàn độc lập tại Edge."""
+    chosen_source = settings.VIDEO_SOURCE if video_source is None else video_source
     person_gate = PersonPresenceGate(
         model_path=settings.PERSON_GATE_MODEL_PATH,
         threshold=settings.PERSON_GATE_THRESH,
@@ -49,7 +50,7 @@ def build_edge_pipeline() -> InferencePipeline:
         window_size=settings.SLIDING_WINDOW_SIZE,
         debounce_window=settings.DEBOUNCE_WINDOW,
         debounce_min=settings.DEBOUNCE_MIN,
-        video_source=settings.VIDEO_SOURCE,
+        video_source=chosen_source,
         person_gate=person_gate,
         tracker=tracker,
         track_ttl_sec=settings.TRACK_TTL_SEC,

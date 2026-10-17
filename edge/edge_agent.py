@@ -294,11 +294,11 @@ def setup_kafka_producer(bootstrap_servers: str) -> KafkaProducer | None:
     return None
 
 
-def create_edge_agent() -> EdgeAgent:
+def create_edge_agent(video_source: int | str | None = None) -> EdgeAgent:
     from config import settings
     from engine import build_edge_pipeline
 
-    pipeline = build_edge_pipeline()
+    pipeline = build_edge_pipeline(video_source=video_source)
     producer = setup_kafka_producer(settings.KAFKA_BOOTSTRAP_SERVERS)
     video_relay = EdgeVideoRelayClient(
         ws_url=settings.BACKEND_WS_URL,
@@ -323,4 +323,21 @@ def create_edge_agent() -> EdgeAgent:
 
 
 if __name__ == "__main__":
-    create_edge_agent().run()
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Edge AIoT Fall Detection Agent - 3-Stage Cascaded ONNX Pipeline"
+    )
+    parser.add_argument(
+        "--source",
+        dest="video_source",
+        default=None,
+        help="Nguồn video đầu vào: 0 (webcam mặc định), 1, /dev/video0, RTSP stream hoặc đường dẫn file MP4",
+    )
+    args = parser.parse_args()
+
+    source = args.video_source
+    if source is not None and str(source).isdigit():
+        source = int(source)
+
+    create_edge_agent(video_source=source).run()
