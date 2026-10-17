@@ -13,10 +13,23 @@ Module độc lập đại diện cho thiết bị biên (**Edge Device**) trong
 
 ## 🚀 Khởi chạy độc lập (Standalone / Local Dev)
 
+Cài đặt thư viện:
 ```bash
-# Chạy trực tiếp bên trong thư mục edge/
 cd edge
+pip install -r requirements.txt
+```
+
+### 📷 Chế độ 1: Chạy bằng Camera thực tế (Webcam 0 - Mặc định)
+Mặc định kết nối trực tiếp tới Webcam laptop/PC:
+```bash
 python edge_agent.py
+# (hoặc chỉ định rõ: python edge_agent.py --source 0)
+```
+
+### 🎬 Chế độ 2: Chạy bằng Video Demo (UR Fall Dataset)
+Phát lặp lại video test té ngã từ tập dữ liệu UR Fall:
+```bash
+python edge_agent.py --source data/ur_fall_dataset/fall-01-cam0.mp4
 ```
 
 Hoặc build Docker image độc lập chỉ với context `./edge`:
@@ -25,4 +38,7 @@ docker build -t aiot-edge ./edge
 ```
 
 ## ⚙️ Cấu hình
-Toàn bộ cấu hình thiết bị biên và đường dẫn mô hình ONNX INT8 nằm trong [`edge/config.yaml`](file:///home/si/study/aiot/edge/config.yaml) và có thể ghi đè qua biến môi trường.
+Toàn bộ cấu hình thiết bị biên và đường dẫn mô hình ONNX INT8 nằm trong [`edge/config.yaml`](file:///home/si/study/aiot/edge/config.yaml) và có thể ghi đè qua biến môi trường:
+- `VIDEO_SOURCE`: Nguồn video đầu vào (`0` cho webcam vật lý hoặc đường dẫn file MP4).
+- `BACKEND_WS_URL`: WebSocket endpoint của Backend (`ws://backend:8000/ws/edge-feed/{device_id}`).
+- `KAFKA_BOOTSTRAP_SERVERS`: Địa chỉ Kafka Broker (`message-queue:9092`).

@@ -105,9 +105,31 @@ flowchart TD
 Toàn bộ hệ thống gồm **9 containers** (`edge-device`, `backend`, `frontend`, `database`, `file-storage`, `message-queue`, `kafka-ui`, `prometheus`, `grafana`) được đóng gói sẵn trong [`docker-compose.yml`](file:///home/si/study/aiot/docker-compose.yml).
 
 ### Bước 1: Build và khởi chạy toàn bộ dịch vụ
+
+Hệ thống hỗ trợ 2 chế độ nguồn hình ảnh đầu vào: **Camera thực tế (Webcam)** và **Video Demo Dataset**:
+
+#### 📷 Tuỳ chọn A: Chạy bằng Camera thực tế (Mặc định `video_source: 0`)
+Hệ thống mặc định sử dụng Webcam máy tính / camera tích hợp (`0`):
 ```bash
 docker compose up -d --build
 ```
+*(Lưu ý: Với thiết bị Linux/Raspberry Pi/Jetson, mở `docker-compose.yml` và bỏ comment dòng `devices: - /dev/video0:/dev/video0` để container nhận camera USB).*
+
+#### 🎬 Tuỳ chọn B: Chạy bằng Video Demo (UR Fall Dataset `fall-01-cam0.mp4`)
+Để chạy video mẫu té ngã có sẵn từ tập dữ liệu UR Fall:
+- **Trên Windows (PowerShell):**
+  ```powershell
+  $env:VIDEO_SOURCE="data/ur_fall_dataset/fall-01-cam0.mp4"; docker compose up -d
+  ```
+- **Trên Linux / macOS:**
+  ```bash
+  VIDEO_SOURCE=data/ur_fall_dataset/fall-01-cam0.mp4 docker compose up -d
+  ```
+- **Hoặc cấu hình trong file [`edge/config.yaml`](file:///edge/config.yaml):**
+  Đổi lại `video_source: data/ur_fall_dataset/fall-01-cam0.mp4` rồi khởi động lại:
+  ```bash
+  docker compose restart edge-device
+  ```
 
 ### Bước 2: Truy cập các giao diện quản trị
 | Dịch vụ | Địa chỉ URL | Thông tin đăng nhập / Ghi chú |
@@ -126,16 +148,26 @@ docker compose up -d --build
 
 ### 6.1. Chạy Backend, Edge và Frontend độc lập
 
+> **💡 Khuyên dùng cho Demo Camera thực tế trên Windows:** Chạy trực tiếp `edge_agent.py` ngoài máy host giúp OpenCV kết nối trực tiếp với Webcam máy tính không bị giới hạn bởi máy ảo Docker.
+
 **1. Chạy Central Backend (`backend/`):**
 ```bash
 cd backend
+pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
 **2. Chạy Edge AI Agent (`edge/`):**
 ```bash
 cd edge
+pip install -r requirements.txt
+
+# Chạy mặc định với Camera thực tế (Webcam 0 của máy tính):
 python edge_agent.py
+# (hoặc chỉ định rõ: python edge_agent.py --source 0)
+
+# Chạy demo bằng Video UR Fall Dataset:
+python edge_agent.py --source data/ur_fall_dataset/fall-01-cam0.mp4
 ```
 
 **3. Chạy Frontend Dashboard (`frontend/`):**
