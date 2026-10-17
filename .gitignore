@@ -219,7 +219,6 @@ __marimo__/
 
 *.pt
 *.npz
-*.onnx
 *.data
 runs
 *.csv
@@ -227,3 +226,7 @@ runs
 *.jpg
 aiot.db
 datasets/*
+
+# Allow edge assets, checkpoints, and model files
+!edge/assets/
+!edge/assets/**
