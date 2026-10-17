@@ -1,0 +1,289 @@
+import numpy as np
+
+
+class PosePreprocessor:
+    """
+    Tiền xử lý tọa độ 17 khớp xương người theo chuẩn COCO:
+    0: nose, 1: left_eye, 2: right_eye, 3: left_ear, 4: right_ear
+    5: left_shoulder, 6: right_shoulder, 7: left_elbow, 8: right_elbow
+    9: left_wrist, 10: right_wrist, 11: left_hip, 12: right_hip
+    13: left_knee, 14: right_knee, 15: left_ankle, 16: right_ankle
+    """
+
+    def __init__(self, window_size: int = 30):
+        self.window_size = window_size
+        self.num_keypoints = 17
+
+    def normalize_frame(
+        self,
+        keypoints: np.ndarray,
+        confidences: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """
+        Chuẩn hóa 1 frame 17 keypoints (shape: (17, 2) hoặc (17, 3)):
+        1. Nội suy giải phẫu học cho các khớp bị khuất / cắt mép khung hình.
+        2. Căn giữa theo tâm hông (mid-hip: giữa keypoint 11 và 12).
+        3. Chuẩn hóa tỷ lệ theo khoảng cách giữa vai và hông (torso scale).
+        """
+        pts = np.asarray(keypoints[:, :2], dtype=np.float32).copy()
+
+        if not np.any((pts[:, 0] > 1.0) & (pts[:, 1] > 1.0)):
+            return np.zeros(self.num_keypoints * 2, dtype=np.float32)
+
+        if confidences is not None:
+            confs = np.asarray(confidences, dtype=np.float32).copy()
+        elif keypoints.shape[1] >= 3:
+            confs = np.asarray(keypoints[:, 2], dtype=np.float32).copy()
+        else:
+            confs = np.where((pts[:, 0] > 1.0) & (pts[:, 1] > 1.0), 1.0, 0.0).astype(np.float32)
+
+        def is_valid(idx: int, min_c: float = 0.25) -> bool:
+            return bool(pts[idx, 0] > 1.0 and pts[idx, 1] > 1.0 and confs[idx] >= min_c)
+
+        valid_heads = [i for i in range(5) if is_valid(i, 0.18)]
+        has_head = len(valid_heads) > 0
+        head_pt = np.mean(pts[valid_heads], axis=0).astype(np.float32) if has_head else pts[0].copy()
+
+        # 1. Khôi phục khớp vai nếu bị khuất hoặc bị cắt ở mép trên khung hình
+        if is_valid(5, 0.20) and not is_valid(6, 0.20):
+            pts[6] = pts[5] + np.array([-30.0, 0.0], dtype=np.float32)
+            confs[6] = confs[5]
+        elif is_valid(6, 0.20) and not is_valid(5, 0.20):
+            pts[5] = pts[6] + np.array([30.0, 0.0], dtype=np.float32)
+            confs[5] = confs[6]
+        elif not is_valid(5, 0.20) and not is_valid(6, 0.20):
+            valid_hips = [i for i in (11, 12) if is_valid(i, 0.25)]
+            valid_knees = [i for i in (13, 14) if is_valid(i, 0.25)]
+            if valid_hips and valid_knees:
+                hip_y_ref = float(np.mean([pts[i, 1] for i in valid_hips]))
+                knee_y_ref = float(np.mean([pts[i, 1] for i in valid_knees]))
+                if knee_y_ref > hip_y_ref + 25.0:
+                    est_t = max((knee_y_ref - hip_y_ref) / 0.73, 50.0)
+                    hip_l_x = float(pts[11, 0]) if is_valid(11, 0.25) else float(pts[valid_hips[0], 0]) - 15.0
+                    hip_r_x = float(pts[12, 0]) if is_valid(12, 0.25) else float(pts[valid_hips[0], 0]) + 15.0
+                    pts[5] = np.array([hip_l_x, hip_y_ref - est_t], dtype=np.float32)
+                    pts[6] = np.array([hip_r_x, hip_y_ref - est_t], dtype=np.float32)
+                    confs[5] = confs[6] = 0.50
+                    head_pt = np.array([0.5 * (hip_l_x + hip_r_x), hip_y_ref - 1.31 * est_t], dtype=np.float32)
+                    for i in range(5):
+                        pts[i] = head_pt.copy()
+                        confs[i] = 0.50
+                    has_head = True
+
+        mid_shoulder = (pts[5] + pts[6]) / 2.0
+        sh_width = float(np.linalg.norm(pts[5] - pts[6]))
+
+        if (is_valid(11, 0.30) or is_valid(12, 0.30)) and (is_valid(13, 0.30) or is_valid(14, 0.30)):
+            hip_y_ref = float(np.mean([pts[i, 1] for i in (11, 12) if is_valid(i, 0.30)]))
+            knee_y_ref = float(np.mean([pts[i, 1] for i in (13, 14) if is_valid(i, 0.30)]))
+            if mid_shoulder[1] < 30.0 and knee_y_ref > hip_y_ref + 30.0 and (hip_y_ref - mid_shoulder[1]) < 0.8 * (knee_y_ref - hip_y_ref):
+                est_t = max((knee_y_ref - hip_y_ref) / 0.73, 50.0)
+                pts[5, 1] = hip_y_ref - est_t
+                pts[6, 1] = hip_y_ref - est_t
+                mid_shoulder = (pts[5] + pts[6]) / 2.0
+                head_pt = np.array([mid_shoulder[0], mid_shoulder[1] - 0.31 * est_t], dtype=np.float32)
+                for i in range(5):
+                    pts[i] = head_pt.copy()
+                has_head = True
+
+        # 2. Khôi phục khớp hông (11, 12)
+        head_above_shoulder = has_head and (head_pt[1] < mid_shoulder[1] - 6.0)
+        head_dy = float(mid_shoulder[1] - head_pt[1]) if head_above_shoulder else 0.0
+        est_torso = max(sh_width * 1.55, head_dy * 3.10, 48.0)
+
+        if not (is_valid(11, 0.30) and is_valid(12, 0.30)):
+            if is_valid(11, 0.30) and not is_valid(12, 0.30):
+                pts[12] = np.array([pts[6, 0], pts[11, 1]], dtype=np.float32)
+                confs[12] = confs[11]
+            elif is_valid(12, 0.30) and not is_valid(11, 0.30):
+                pts[11] = np.array([pts[5, 0], pts[12, 1]], dtype=np.float32)
+                confs[11] = confs[12]
+            elif is_valid(5, 0.20) and is_valid(6, 0.20):
+                pts[11] = np.array([pts[5, 0], mid_shoulder[1] + est_torso], dtype=np.float32)
+                pts[12] = np.array([pts[6, 0], mid_shoulder[1] + est_torso], dtype=np.float32)
+
+        mid_hip = (pts[11] + pts[12]) / 2.0
+        torso_dx = float(abs(mid_hip[0] - mid_shoulder[0]))
+        torso_dy = float(mid_hip[1] - mid_shoulder[1])
+
+        ankles_reliable_below = (
+            is_valid(15, 0.50)
+            and is_valid(16, 0.50)
+            and float(min(pts[15, 1], pts[16, 1])) > mid_hip[1] + 35.0
+            and float(max(pts[15, 1], pts[16, 1])) < 455.0
+        )
+        hips_corrupted_by_bottom = (
+            head_above_shoulder
+            and (is_valid(5, 0.20) or is_valid(6, 0.20))
+            and (torso_dx < 0.85 * est_torso)
+            and not ankles_reliable_below
+            and (
+                (torso_dy < 0.72 * est_torso)
+                or (mid_hip[1] > 435.0 and torso_dy < 0.90 * est_torso)
+                or (min(confs[11], confs[12]) < 0.45 and torso_dy < 0.88 * est_torso)
+            )
+        )
+        if hips_corrupted_by_bottom:
+            pts[11] = np.array([pts[5, 0], mid_shoulder[1] + est_torso], dtype=np.float32)
+            pts[12] = np.array([pts[6, 0], mid_shoulder[1] + est_torso], dtype=np.float32)
+            mid_hip = (pts[11] + pts[12]) / 2.0
+            torso_dy = float(mid_hip[1] - mid_shoulder[1])
+
+        raw_torso_size = float(np.linalg.norm(mid_shoulder - mid_hip))
+        upper_upright = (raw_torso_size >= 15.0) and (torso_dy > 0.55 * raw_torso_size)
+
+        legs_low_conf = (not is_valid(15, 0.45)) or (not is_valid(16, 0.45))
+        legs_short = (
+            float(max(pts[15, 1], pts[16, 1]) - mid_hip[1]) < 1.15 * max(raw_torso_size, 15.0)
+            and float(max(abs(pts[15, 0] - mid_hip[0]), abs(pts[16, 0] - mid_hip[0]))) < 0.75 * max(raw_torso_size, 15.0)
+        )
+        if upper_upright and (legs_low_conf or legs_short) and head_above_shoulder:
+            if head_dy > 0.35 * raw_torso_size:
+                corrected_torso = head_dy / 0.31
+                pts[11, 1] = mid_shoulder[1] + corrected_torso
+                pts[12, 1] = mid_shoulder[1] + corrected_torso
+                mid_hip = (pts[11] + pts[12]) / 2.0
+                raw_torso_size = float(np.linalg.norm(mid_shoulder - mid_hip))
+
+        torso_size = raw_torso_size
+        if torso_size < 15.0:
+            valid_mask = (pts[:, 0] > 1.0) & (pts[:, 1] > 1.0)
+            max_dist = float(np.max(np.linalg.norm(pts[valid_mask] - mid_hip, axis=1))) if np.any(valid_mask) else 15.0
+            torso_size = max(max_dist, 15.0)
+
+        torso_vec = (mid_hip - mid_shoulder) / max(torso_size, 15.0)
+
+        # 3. Nội suy giải phẫu học cho khớp gối (13, 14) và cổ chân (15, 16)
+        for hip_i, knee_i, ank_i in ((11, 13, 15), (12, 14, 16)):
+            hip_pt = pts[hip_i]
+            knee_missing = not is_valid(knee_i, 0.35)
+            knee_clamped = upper_upright and (
+                (pts[knee_i, 1] - hip_pt[1] < 0.45 * torso_size)
+                and (abs(pts[knee_i, 0] - hip_pt[0]) < 0.65 * torso_size)
+                and (not is_valid(ank_i, 0.50) or pts[ank_i, 1] > 440.0 or pts[ank_i, 1] - hip_pt[1] < 0.85 * torso_size)
+            )
+            if knee_missing or knee_clamped:
+                if upper_upright:
+                    pts[knee_i] = np.array([hip_pt[0], hip_pt[1] + 0.73 * torso_size], dtype=np.float32)
+                elif not is_valid(knee_i, 0.15):
+                    pts[knee_i] = hip_pt + 0.73 * torso_size * torso_vec
+
+            ank_missing = not is_valid(ank_i, 0.35)
+            ank_clamped = upper_upright and (
+                (
+                    (pts[ank_i, 1] - pts[knee_i, 1] < 0.35 * torso_size)
+                    or (pts[ank_i, 1] - hip_pt[1] < 0.85 * torso_size)
+                )
+                and (abs(pts[ank_i, 0] - hip_pt[0]) < 0.75 * torso_size)
+            )
+            if ank_missing or ank_clamped:
+                if upper_upright:
+                    pts[ank_i] = np.array(
+                        [pts[knee_i, 0], max(pts[knee_i, 1] + 0.69 * torso_size, hip_pt[1] + 1.42 * torso_size)],
+                        dtype=np.float32,
+                    )
+                elif not is_valid(ank_i, 0.15):
+                    pts[ank_i] = pts[knee_i] + 0.69 * torso_size * torso_vec
+
+        # 4. Nội suy các khớp thân trên nếu bị khuất
+        if not is_valid(0, 0.15):
+            pts[0] = head_pt if has_head else (mid_shoulder - 0.31 * torso_size * torso_vec)
+        for eye_ear in (1, 2, 3, 4):
+            if not is_valid(eye_ear, 0.15):
+                pts[eye_ear] = pts[0].copy()
+        for sh_i, elb_i, wri_i in ((5, 7, 9), (6, 8, 10)):
+            if not is_valid(elb_i, 0.15):
+                pts[elb_i] = pts[sh_i] + np.array([0.0, 0.42 * torso_size], dtype=np.float32)
+            if not is_valid(wri_i, 0.15):
+                pts[wri_i] = pts[elb_i] + np.array([0.0, 0.38 * torso_size], dtype=np.float32)
+
+        centered = pts - mid_hip
+        normalized = np.clip(centered / torso_size, -3.0, 3.0)
+        return normalized.flatten().astype(np.float32)
+
+    @staticmethod
+    def compute_upright_posture_factor(window_30x34: np.ndarray) -> float:
+        """
+        Kiểm tra sinh cơ học (Biomechanical Posture Verification) trên cửa sổ 30 frames (3.0s):
+        Nhận diện 3 nhóm tư thế bình thường (Đứng/đi bộ, Ngồi ghế/sofa, Đứng trụ 2 chân cúi nhặt đồ).
+        """
+        if window_30x34 is None or len(window_30x34) == 0:
+            return 1.0
+
+        w = np.asarray(window_30x34, dtype=np.float32).reshape(-1, 17, 2)
+        if np.all(np.abs(w) < 1e-5):
+            return 1.0
+
+        sh = (w[:, 5, :] + w[:, 6, :]) / 2.0
+        head_y = np.min(w[:, 0:5, 1], axis=1)
+        knee = (w[:, 13, :] + w[:, 14, :]) / 2.0
+        ank = (w[:, 15, :] + w[:, 16, :]) / 2.0
+        shin_dy = ank[:, 1] - knee[:, 1]
+        body_dy = ank[:, 1] - head_y
+
+        frm_standing = (
+            (sh[:, 1] < -0.55)
+            & (head_y < sh[:, 1] + 0.08)
+            & (head_y < -0.58)
+            & (knee[:, 1] > -0.10)
+            & (ank[:, 1] > 0.20)
+            & (np.abs(ank[:, 0]) < 1.05)
+        )
+
+        frm_sitting = (
+            (sh[:, 1] < -0.12)
+            & (head_y < -0.52)
+            & (head_y < sh[:, 1] + 0.15)
+            & (knee[:, 1] > -0.85)
+            & (ank[:, 1] > -0.05)
+            & (shin_dy > 0.20)
+            & (body_dy > 0.65)
+            & (np.abs(ank[:, 0]) < 2.10)
+        )
+
+        frm_bending_on_legs = (
+            (knee[:, 1] > 0.45)
+            & (ank[:, 1] > 1.10)
+            & (shin_dy > 0.45)
+            & (body_dy > 1.15)
+            & (np.abs(ank[:, 0]) < 1.05)
+            & (np.abs(knee[:, 0]) < 0.90)
+        )
+
+        frm_normal = frm_standing | frm_sitting | frm_bending_on_legs
+
+        n_frames = len(w)
+        recent_n = min(8, n_frames)
+        tail_n = min(4, n_frames)
+
+        if (
+            float(np.mean(frm_normal)) >= 0.70
+            and float(np.mean(frm_normal[-recent_n:])) >= 0.75
+            and float(np.mean(frm_normal[-tail_n:])) >= 0.75
+        ):
+            return 0.05
+
+        frm_upright_or_seated = frm_standing | frm_sitting
+        if (
+            float(np.mean(frm_upright_or_seated[-recent_n:])) >= 0.875
+            and float(np.mean(frm_upright_or_seated[-tail_n:])) >= 1.0
+            and float(np.mean(sh[-tail_n:, 1])) < -0.20
+            and float(np.mean(head_y[-tail_n:])) < -0.55
+        ):
+            return 0.08
+
+        return 1.0
+
+    @classmethod
+    def is_upright_standing_window(cls, window_30x34: np.ndarray) -> bool:
+        return cls.compute_upright_posture_factor(window_30x34) < 0.5
+
+    def create_sliding_windows(self, sequence: np.ndarray, step: int = 1) -> np.ndarray:
+        n_frames = len(sequence)
+        if n_frames < self.window_size:
+            return np.empty((0, self.window_size, 34), dtype=np.float32)
+
+        return np.array(
+            [sequence[i : i + self.window_size] for i in range(0, n_frames - self.window_size + 1, step)],
+            dtype=np.float32,
+        )

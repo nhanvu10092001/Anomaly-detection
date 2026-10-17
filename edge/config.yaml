@@ -1,0 +1,58 @@
+# Cấu hình Edge Agent (Độc lập 100% tại thiết bị biên).
+# Biến môi trường trùng tên key viết hoa (vd KAFKA_BOOTSTRAP_SERVERS=localhost:9092) sẽ ghi đè giá trị tại đây.
+
+device_id: edge-device-01
+backend_ws_url: ws://backend:8000/ws/edge-feed/{device_id}
+
+kafka_bootstrap_servers: message-queue:9092
+kafka_topic_telemetry: aiot.telemetry
+kafka_topic_alerts: aiot.alerts
+kafka_topic_commands: aiot.commands
+
+frame_interval_sec: 0.1          # 10 FPS (chu kỳ lấy mẫu 10 Hz và relay video)
+telemetry_kafka_interval_sec: 5.0 # Chu kỳ bắn Heartbeat Telemetry vào Kafka (5s/lần hoặc khi đổi trạng thái)
+alert_cooldown_sec: 3.0
+reconnect_delay_sec: 3.0
+
+enable_audio_alarm: true
+alarm_cooldown_sec: 3.0
+alarm_duration_sec: 2.5
+buzzer_gpio_pin: null
+
+# ---- AI Inference Engine (3-Stage Multi-Person Pipeline) ----
+sliding_window_size: 30
+num_keypoints: 17
+video_source: 0                  # Thiết bị camera thực tế (/dev/video0 hoặc đường dẫn RTSP/HTTP stream)
+
+debounce_window: 5
+debounce_min: 3
+
+# Stage 0: Person Presence Gate (Micro-CNN ONNX INT8 @ 128x128)
+person_gate_model_path: assets/checkpoints/person_gate_int8.onnx
+person_gate_thresh: 0.35
+person_gate_grace_sec: 1.0
+
+# Stage 1A: Multi-Person Pose Estimation (YOLOv8n-pose ONNX INT8 @ 320x320)
+pose_model_path: assets/checkpoints/yolov8n-pose_int8.onnx
+pose_conf_thresh: 0.35
+pose_imgsz: 320
+pose_device: cpu
+
+# Stage 1B: Multi-Person Tracker
+tracker_max_age: 15
+tracker_min_hits: 1
+track_ttl_sec: 3.0
+
+# Stage 2: Per-Person Temporal Skeleton Fall Detection (ONNX INT8)
+default_anomaly_model: supervised_classifier
+anomaly_models:
+  supervised_classifier:
+    name: Supervised 1D-CNN Classifier INT8 (ONNX Runtime)
+    path: assets/checkpoints/supervised_classifier_int8.onnx
+    size_str: 94.7 KB
+    threshold: 0.450000
+  pruned_student:
+    name: Pruned Student INT8 (ONNX Runtime)
+    path: assets/checkpoints/pruned_student_int8.onnx
+    size_str: 43 KB
+    threshold: 0.066803

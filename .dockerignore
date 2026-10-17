@@ -1,0 +1,15 @@
+.git
+.gitignore
+.venv
+backend/.venv
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/*.pyd
+.pytest_cache
+frontend/node_modules
+frontend/.next
+backend/data/ur_fall_dataset/*.mp4
+backend/data/ur_fall_dataset/*.zip
+backend/data/ur_fall_dataset/*.tar.gz
+*.log

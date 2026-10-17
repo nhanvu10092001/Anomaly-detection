@@ -1,0 +1,28 @@
+# Cấu hình Central Backend Server (FastAPI + Kafka Consumer + MinIO + PostgreSQL + WebSocket Hub).
+# Biến môi trường trùng tên key viết hoa (vd KAFKA_BOOTSTRAP_SERVERS, DATABASE_URL) sẽ ghi đè giá trị tại đây.
+
+project_name: Edge AIoT Fall Detection Central Server
+api_v1_str: /api/v1
+ws_video_path: /ws/video
+ws_telemetry_path: /ws/telemetry
+cors_origins:
+  - http://localhost:3000
+  - http://127.0.0.1:3000
+  - "*"
+
+database_url: sqlite+aiosqlite:///./aiot.db
+
+kafka_bootstrap_servers: localhost:9092
+kafka_topic_alerts: aiot.alerts
+kafka_topic_telemetry: aiot.telemetry
+kafka_topic_commands: aiot.commands
+kafka_group_id: aiot-backend-worker
+
+minio_endpoint: localhost:9000
+minio_access_key: minioadmin
+minio_secret_key: minioadmin
+minio_bucket: fall-snapshots
+minio_public_url: http://localhost:9000
+
+frame_interval_sec: 0.1
+default_threshold: 0.45
