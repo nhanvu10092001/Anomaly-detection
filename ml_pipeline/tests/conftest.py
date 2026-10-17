@@ -1,5 +1,7 @@
 import json
 
+import cv2
+import numpy as np
 import pytest
 
 A_ID, B_ID, C_ID = 1, 2, 3
@@ -46,3 +48,13 @@ def tiny_coco(tmp_path):
     p = tmp_path / "person_keypoints_tiny.json"
     p.write_text(json.dumps(data))
     return p
+
+
+@pytest.fixture
+def tiny_coco_with_images(tiny_coco, tmp_path):
+    """(ann_json, images_dir) with black 64x48 images written for every listed image."""
+    img_dir = tmp_path / "images"
+    img_dir.mkdir()
+    for im in json.loads(tiny_coco.read_text())["images"]:
+        cv2.imwrite(str(img_dir / im["file_name"]), np.zeros((H, W, 3), np.uint8))
+    return tiny_coco, img_dir
