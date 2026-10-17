@@ -263,8 +263,19 @@ class InferencePipeline:
 
             if (now - st.last_sample_time) >= (self.frame_interval_sec - 0.015):
                 norm_vec = self.preprocessor.normalize_frame(tp.keypoints, tp.confidences)
-                st.buffer.append(norm_vec)
-                st.last_sample_time = now
+                if np.any(np.abs(norm_vec) > 1e-4):
+                    if st.last_sample_time > 0.0 and len(st.buffer) > 0:
+                        gap_steps = int(round((now - st.last_sample_time) / self.frame_interval_sec))
+                        if 1 < gap_steps <= 10:
+                            prev_vec = st.buffer[-1]
+                            for g in range(1, gap_steps):
+                                alpha = g / float(gap_steps)
+                                st.buffer.append(((1.0 - alpha) * prev_vec + alpha * norm_vec).astype(np.float32))
+                        elif gap_steps > 10:
+                            st.buffer.clear()
+                            st.recent_over.clear()
+                    st.buffer.append(norm_vec)
+                    st.last_sample_time = now
 
                 if len(st.buffer) == self.window_size:
                     win_arr = np.array(st.buffer, dtype=np.float32)

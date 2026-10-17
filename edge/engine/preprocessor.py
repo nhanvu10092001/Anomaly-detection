@@ -104,7 +104,11 @@ class PosePreprocessor:
             and pts[11, 1] > 1.0
             and pts[12, 0] > 1.0
             and pts[12, 1] > 1.0
-            and float(np.linalg.norm(0.5 * (pts[11] + pts[12]) - mid_shoulder)) >= 12.0
+            and (
+                confs[11] >= 0.12
+                or confs[12] >= 0.12
+                or float(np.linalg.norm(0.5 * (pts[11] + pts[12]) - mid_shoulder)) >= 6.0
+            )
         )
 
         if not (is_valid(11, 0.18) and is_valid(12, 0.18)):
@@ -117,7 +121,7 @@ class PosePreprocessor:
                 pts[11] = pts[12] + sh_offset
                 confs[11] = confs[12]
             elif raw_hip_valid:
-                # Giữ nguyên tọa độ hông thô của YOLO nếu khoảng cách hợp lý (tránh nhảy về đứng thẳng khi đang nằm)
+                # Giữ nguyên tọa độ hông thô của YOLO nếu nằm trong khung hình (tránh nhảy về đứng thẳng khi đang nằm)
                 pass
             elif is_valid(13, 0.15) or is_valid(14, 0.15):
                 valid_k = [pts[i] for i in (13, 14) if is_valid(i, 0.15)]
@@ -178,13 +182,12 @@ class PosePreprocessor:
                 mid_hip = (pts[11] + pts[12]) / 2.0
                 raw_torso_size = float(np.linalg.norm(mid_shoulder - mid_hip))
 
-        torso_size = raw_torso_size
-        if torso_size < 15.0:
-            valid_mask = (pts[:, 0] > 1.0) & (pts[:, 1] > 1.0)
-            max_dist = float(np.max(np.linalg.norm(pts[valid_mask] - mid_hip, axis=1))) if np.any(valid_mask) else 15.0
-            torso_size = max(max_dist, 15.0)
+        # Chặn hiện tượng co rút chiều dài lưng 2D (2D Foreshortening Cliff) khi nằm nghiêng hướng về phía camera
+        valid_mask = (pts[:, 0] > 1.0) & (pts[:, 1] > 1.0) & (confs >= 0.20)
+        max_dist = float(np.max(np.linalg.norm(pts[valid_mask] - mid_hip, axis=1))) if np.any(valid_mask) else 24.0
+        torso_size = max(raw_torso_size, sh_width * 1.30, 0.38 * max_dist, 22.0)
 
-        torso_vec = (mid_hip - mid_shoulder) / max(torso_size, 15.0)
+        torso_vec = (mid_hip - mid_shoulder) / max(torso_size, 22.0)
 
         # 3. Nội suy giải phẫu học cho khớp gối (13, 14) và cổ chân (15, 16)
         strict_upright_torso = upper_upright and (abs(torso_dx) < 0.65 * max(raw_torso_size, 15.0))
@@ -241,7 +244,8 @@ class PosePreprocessor:
         Kiểm tra sinh cơ học & động học (Biomechanical & Kinematic Posture Verification) trên cửa sổ 30 frames (3.0s):
         1. Nhận diện các nhóm tư thế sinh hoạt bình thường (Đứng/đi bộ, Ngồi ghế/sofa/webcam, Đứng trụ cúi nhặt đồ, Ngồi xổm).
         2. Phân biệt quá trình "Nằm xuống tự nhiên có kiểm soát (Controlled Lie-Down / Sit-to-Lie)" và "Đang nằm nghỉ tĩnh"
-           với "Té ngã mất kiểm soát (Uncontrolled Fall)" dựa trên vận tốc rơi tức thời (v1, v3, v4) và phản xạ giữ đầu-cổ.
+           với "Té ngã mất kiểm soát (Uncontrolled Fall)" dựa trên vận tốc rơi tức thời (v1, v2, v4), thời gian chuyển tiếp
+           qua vùng trung gian (ngồi/chống tay), và phản xạ giữ đầu-cổ.
         """
         if window_30x34 is None or len(window_30x34) == 0:
             return 1.0
@@ -267,9 +271,10 @@ class PosePreprocessor:
         )
 
         frm_sitting = (
-            (sh[:, 1] < -0.12)
-            & (head_y < -0.52)
-            & (head_y < sh[:, 1] + 0.15)
+            (sh[:, 1] < -0.45)
+            & (head_y < -0.55)
+            & (head_y < sh[:, 1] - 0.05)
+            & (np.abs(sh[:, 0]) < 0.58)
             & (knee[:, 1] > -0.85)
             & (ank[:, 1] > -0.05)
             & (shin_dy > 0.20)
@@ -287,12 +292,12 @@ class PosePreprocessor:
         )
 
         frm_squat_or_lean_sit = (
-            (sh[:, 1] < -0.05)
-            & (head_y < sh[:, 1] + 0.12)
-            & (head_y < -0.35)
+            (sh[:, 1] < -0.42)
+            & (head_y < sh[:, 1] - 0.05)
+            & (head_y < -0.50)
             & (ank[:, 1] > 0.15)
             & (body_dy > 0.55)
-            & (np.abs(sh[:, 0]) < 0.72)
+            & (np.abs(sh[:, 0]) < 0.60)
         )
 
         frm_normal = frm_standing | frm_sitting | frm_bending_on_legs | frm_squat_or_lean_sit
@@ -301,10 +306,32 @@ class PosePreprocessor:
         recent_n = min(8, n_frames)
         tail_n = min(4, n_frames)
 
+        def _med3(arr_1d: np.ndarray) -> np.ndarray:
+            if len(arr_1d) < 3:
+                return arr_1d
+            pad = np.pad(arr_1d, 1, mode="edge")
+            return np.median(np.stack([pad[:-2], pad[1:-1], pad[2:]], axis=-1), axis=-1)
+
+        sh_y_med3 = _med3(sh[:, 1])
+        sh_x_med3 = _med3(sh[:, 0])
+        head_y_med3 = _med3(head_y)
+        ank_y_med3 = _med3(ank[:, 1])
+
+        head_k = min(10, max(1, n_frames // 3))
+        tail_k = min(6, max(1, n_frames // 3))
+        start_sh_y = float(np.percentile(sh_y_med3[: min(12, n_frames)], 25))
+        end_sh_y = float(np.median(sh_y_med3[-tail_k:]))
+        start_head_y = float(np.percentile(head_y_med3[: min(12, n_frames)], 25))
+        end_head_y = float(np.median(head_y_med3[-tail_k:]))
+        drop_sh_y = end_sh_y - start_sh_y
+        drop_head_y = end_head_y - start_head_y
+
         if (
             float(np.mean(frm_normal)) >= 0.70
             and float(np.mean(frm_normal[-recent_n:])) >= 0.75
             and float(np.mean(frm_normal[-tail_n:])) >= 0.75
+            and drop_sh_y < 0.30
+            and drop_head_y < 0.40
         ):
             return 0.05
 
@@ -312,33 +339,17 @@ class PosePreprocessor:
         if (
             float(np.mean(frm_upright_or_seated[-recent_n:])) >= 0.875
             and float(np.mean(frm_upright_or_seated[-tail_n:])) >= 1.0
-            and float(np.mean(sh[-tail_n:, 1])) < -0.18
-            and float(np.mean(head_y[-tail_n:])) < -0.45
+            and float(np.mean(sh[-tail_n:, 1])) < -0.45
+            and float(np.mean(head_y[-tail_n:])) < -0.58
+            and drop_sh_y < 0.28
         ):
             return 0.08
 
         # Kiểm tra động học với bộ lọc trung vị 3 frames (chống nhiễu nhảy khớp đơn lẻ):
         if n_frames >= 12:
-            def _med3(arr_1d: np.ndarray) -> np.ndarray:
-                pad = np.pad(arr_1d, 1, mode="edge")
-                return np.median(np.stack([pad[:-2], pad[1:-1], pad[2:]], axis=-1), axis=-1)
-
-            sh_y_med3 = _med3(sh[:, 1])
-            sh_x_med3 = _med3(sh[:, 0])
-            head_y_med3 = _med3(head_y)
-            ank_y_med3 = _med3(ank[:, 1])
-
-            head_k = min(10, n_frames // 3)
-            tail_k = min(6, n_frames // 3)
-            start_sh_y = float(np.percentile(sh_y_med3[:12], 25))
-            end_sh_y = float(np.median(sh_y_med3[-tail_k:]))
-            start_head_y = float(np.percentile(head_y_med3[:12], 25))
-            end_head_y = float(np.median(head_y_med3[-tail_k:]))
-
-            drop_sh_y = end_sh_y - start_sh_y
-            drop_head_y = end_head_y - start_head_y
             max_v1_sh = float(np.max(np.diff(sh_y_med3)))
-            v3_sh = float(np.max(sh_y_med3[3:] - sh_y_med3[:-3])) if n_frames > 3 else max_v1_sh
+            v2_sh = float(np.max(sh_y_med3[2:] - sh_y_med3[:-2])) if n_frames > 2 else max_v1_sh
+            v3_sh = float(np.max(sh_y_med3[3:] - sh_y_med3[:-3])) if n_frames > 3 else v2_sh
             v4_sh = float(np.max(sh_y_med3[4:] - sh_y_med3[:-4])) if n_frames > 4 else v3_sh
             v4_head = float(np.max(head_y_med3[4:] - head_y_med3[:-4])) if n_frames > 4 else max_v1_sh
             v4_sh_x = float(np.max(np.abs(sh_x_med3[4:] - sh_x_med3[:-4]))) if n_frames > 4 else 0.0
@@ -366,21 +377,29 @@ class PosePreprocessor:
             ):
                 return 0.06
 
-            # 4. Nằm xuống tự nhiên theo 2 nhịp (Ngồi xuống / hạ gối trước rồi mới ngả lưng, cổ giữ đầu cao hơn vai):
-            # Khi ngã thật (con lắc ngược), đầu ở xa tâm hông hơn vai (1.31x) nên đầu luôn lao xuống sâu hơn vai (drop_head > drop_sh + 0.12).
-            # Khi nằm tự nhiên, phản xạ cổ giữ đầu cao hơn vai (end_head_y < end_sh_y - 0.08, drop_head_y <= drop_sh_y + 0.08).
+            # 4. Nằm xuống tự nhiên theo 2 nhịp (Ngồi xuống / hạ gối trước rồi mới ngả lưng, hoặc giữ cổ-đầu kiểm soát):
             seated_or_bent_start = (
                 start_sh_y > -0.86
                 or float(np.median(ank_y_med3[:head_k])) < 1.12
-                or int(np.sum(frm_sitting | frm_squat_or_lean_sit)) >= 4
+                or int(np.sum(frm_sitting | frm_squat_or_lean_sit)) >= 3
             )
-            head_neck_controlled = (end_head_y < end_sh_y - 0.08) and (drop_head_y <= drop_sh_y + 0.08)
+            head_neck_controlled = (end_head_y < end_sh_y - 0.06) and (drop_head_y <= drop_sh_y + 0.10)
+            trans_frames = int(np.sum((sh_y_med3 > -0.80) & (sh_y_med3 < -0.15)))
             if (
-                seated_or_bent_start
-                and head_neck_controlled
-                and max_v1_sh < 0.20
-                and v3_sh < 0.38
-                and v4_head < 0.44
+                (
+                    seated_or_bent_start
+                    and head_neck_controlled
+                    and max_v1_sh < 0.22
+                    and v3_sh < 0.40
+                    and v4_head < 0.46
+                )
+                or (
+                    trans_frames >= 11
+                    and v2_sh < 0.34
+                    and v4_sh < 0.48
+                    and max_v1_sh < 0.20
+                    and (end_head_y < end_sh_y - 0.04 or drop_head_y <= drop_sh_y + 0.12)
+                )
             ):
                 return 0.08
 
