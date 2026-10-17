@@ -253,10 +253,10 @@ def run_supervised_pipeline(data_path="ml_pipeline/data/dataset_le2i_mixed.npz",
         for x in x_test_fall
     ])
 
-    # Tìm ngưỡng Threshold tối ưu F0.5 trên miền hợp lý [0.50, 0.78] để ưu tiên chống báo giả
+    # Tìm ngưỡng Threshold tối ưu F0.5 trên miền hợp lý [0.58, 0.78] để ưu tiên chống báo giả
     beta2 = 0.5 ** 2
     best_score, best_th = -1.0, 0.58
-    for th in np.linspace(0.50, 0.78, 57):
+    for th in np.linspace(0.58, 0.78, 41):
         tp = float(np.sum(val_preds_fall >= th))
         fn = float(np.sum(val_preds_fall < th))
         fp = float(np.sum(val_preds_norm >= th))
