@@ -164,6 +164,10 @@ def _train_and_export(data_yaml, trainer, start, model, epochs, batch, imgsz, se
             deterministic=True,
             optimizer="AdamW",
             lr0=0.002,
+            momentum=0.9,
+            # Ultralytics zeroes this only for optimizer="auto"; the default 0.1 bias lr with an explicit AdamW
+            # wrecks the pretrained model during warmup. Same values as Ultralytics' own auto-AdamW choice.
+            warmup_bias_lr=0.0,
             workers=workers,
             project=str(Path(project).resolve()),
             name=name,

@@ -20,6 +20,28 @@ def test_train_no_deploy_keeps_edge_untouched(tiny_yolo_dataset, tmp_path):
     assert Path(out["int8"]).exists() and list(edge.iterdir()) == []
 
 
+def test_adamw_warmup_bias_lr_is_zero(tiny_yolo_dataset, tmp_path, monkeypatch):
+    # Ultralytics only zeroes warmup_bias_lr for AdamW when optimizer="auto"; with an explicit AdamW the default
+    # 0.1 bias lr during warmup wrecks the pretrained model (pilot: pose mAP50-95 0.04 after epoch 1).
+    seen = {}
+
+    class FakeYOLO:
+        def __init__(self, model):
+            self.callbacks = {}
+
+        def add_callback(self, event, fn):
+            pass
+
+        def train(self, **kw):
+            seen.update(kw)
+            raise RuntimeError("stop after capturing kwargs")
+
+    monkeypatch.setattr(train, "YOLO", FakeYOLO)
+    with pytest.raises(RuntimeError, match="capturing"):
+        train.train_and_compress_model1(str(tiny_yolo_dataset), project=str(tmp_path), name="w")
+    assert seen["optimizer"] == "AdamW" and seen["warmup_bias_lr"] == 0.0 and seen["momentum"] == 0.9
+
+
 def test_eval_returns_metrics_for_pt_and_onnx(trained_tiny_run, tiny_yolo_dataset_module):
     for p in (trained_tiny_run["best_pt"], trained_tiny_run["int8"]):
         r = evaluate.evaluate_pose_model(p, str(tiny_yolo_dataset_module), latency_iters=3)
