@@ -123,6 +123,51 @@ def test_resume_killed_run_completes_with_kd_and_exports(tiny_yolo_dataset, tmp_
     assert len(_read_results(tmp_path / "killed" / "results.csv")) == 2
 
 
+def test_max_hours_stops_after_epoch_with_resumable_last_pt(tiny_yolo_dataset, tmp_path):
+    from ultralytics import YOLO
+
+    out = train.train_and_compress_model1(
+        str(tiny_yolo_dataset), model="yolov8n-pose.yaml", epochs=3, batch=2, workers=0, device="cpu",
+        plots=False, project=str(tmp_path), name="budget", max_hours=1e-6,
+    )
+    assert out["status"] == "time_budget" and out["epoch"] == 1 and out["epochs"] == 3
+    weights = tmp_path / "budget" / "weights"
+    assert out["last_pt"] == str(weights / "last.pt")
+    ckpt = YOLO(str(weights / "last.pt")).ckpt
+    assert ckpt["epoch"] == 0 and ckpt["optimizer"] is not None and train.is_resumable(ckpt)
+    assert not list((tmp_path / "budget").rglob("*_int8.onnx")) and "int8" not in out
+
+
+def test_resume_after_budget_stop_completes(tiny_yolo_dataset, tmp_path):
+    common = dict(batch=2, workers=0, device="cpu", plots=False)
+    stopped = train.train_and_compress_model1(
+        str(tiny_yolo_dataset), model="yolov8n-pose.yaml", epochs=3, project=str(tmp_path), name="budget",
+        max_hours=1e-6, **common)
+    out = train.train_and_compress_model1(str(tiny_yolo_dataset), resume=stopped["last_pt"], **common)
+    rows = _read_results(tmp_path / "budget" / "results.csv")
+    assert [int(float(r["epoch"])) for r in rows] == [1, 2, 3]
+    assert "train/kd_kpt" in rows[0] and Path(out["int8"]).exists() and "status" not in out
+
+
+def test_budget_not_hit_on_final_epoch_or_when_unset(tiny_yolo_dataset, tmp_path):
+    out = train.train_and_compress_model1(
+        str(tiny_yolo_dataset), model="yolov8n-pose.yaml", epochs=1, batch=2, workers=0, device="cpu",
+        plots=False, project=str(tmp_path), name="one", max_hours=1e-6)
+    assert "status" not in out and Path(out["int8"]).exists()
+
+
+def test_cli_max_hours_flag_and_exit_code_75(monkeypatch):
+    assert train.parse_args(["--data", "x.yaml"]).max_hours is None
+    assert train.parse_args(["--data", "x.yaml", "--max-hours", "11"]).max_hours == 11.0
+    seen = {}
+    monkeypatch.setattr(train, "train_and_compress_model1",
+                        lambda data, **kw: seen.update(kw) or {"status": "time_budget", "last_pt": "l.pt"})
+    assert train.cli(["--data", "d.yaml", "--max-hours", "11"]) == train.EXIT_TIME_BUDGET == 75
+    assert seen["max_hours"] == 11.0
+    monkeypatch.setattr(train, "train_and_compress_model1", lambda data, **kw: {"int8": "x"})
+    assert train.cli(["--data", "d.yaml"]) == 0
+
+
 def _read_results(path):
     import csv
 

@@ -30,7 +30,7 @@ Bắt buộc theo `.claude/rules/StartTask.md`: đọc file này trước mỗi 
 | `00_train_model0_person_gate.py` | Train + quantize Stage 0 gate |
 | `01_prepare_dataset_model1.py` | Chọn tập con COCO-Pose (seed), ghi nhãn val 17 điểm, và (với `--teacher-cache`) nhãn train 34 điểm + `coco-pose-kd.yaml` (flag `--ann-dir`, `--images-root`, `--out-root`, `--n-train`, `--seed`, `--teacher-cache`, `--link-mode`) |
 | `01b_cache_vitpose_teacher.py` | (GPU) Kiểm AP teacher ViTPose++-Huge trên val (dừng nếu < 0.75), cache keypoint teacher cho tập con train → `teacher_cache.npz` + `.meta.json` |
-| `02_train_model1_pose.py` | Train KD bằng `PoseKDTrainer` (`--data` bắt buộc, `--no-kd` = E1, `--resume last.pt`, `--close-mosaic`), export ONNX opset 14 → INT8 cạnh `best.pt`; chỉ copy vào `edge/assets/checkpoints/` khi có `--deploy`. `--export-only x.pt` chỉ export |
+| `02_train_model1_pose.py` | Train KD bằng `PoseKDTrainer` (`--data` bắt buộc, `--no-kd` = E1, `--resume last.pt`, `--close-mosaic`, `--max-hours H` dừng sạch exit 75, last.pt resume được), export ONNX opset 14 → INT8 cạnh `best.pt`; chỉ copy vào `edge/assets/checkpoints/` khi có `--deploy`. `--export-only x.pt` chỉ export |
 | `06_eval_model1_pose.py` | Đánh giá .pt/.onnx (pose/box mAP, latency CPU, size) → bảng markdown (`--data`, `--model NAME=path` lặp lại) |
 | `03_prepare_dataset_model2.py` | Dùng Stage 1 để trích keypoints 10 Hz / cửa sổ 30 frame từ UR Fall & Le2i |
 | `04_train_model2_anomaly.py` → `models/train_model2_pipeline.py` | Teacher Bi-GRU AE → distill Student 1D-CNN AE → prune L1 → INT8 |
