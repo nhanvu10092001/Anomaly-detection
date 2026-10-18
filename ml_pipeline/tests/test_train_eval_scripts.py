@@ -43,6 +43,91 @@ def test_no_kd_flag_sets_weight_zero():
 def test_data_is_required():
     with pytest.raises(SystemExit):
         train.parse_args([])
+    assert train.parse_args(["--export-only", "yolov8n-pose.pt"]).data is None
+
+
+def test_close_mosaic_and_resume_flags():
+    a = train.parse_args(["--data", "x.yaml"])
+    assert a.close_mosaic == 10 and a.resume is None and a.export_only is None
+    a = train.parse_args(["--data", "x.yaml", "--close-mosaic", "0", "--resume", "r/weights/last.pt"])
+    assert a.close_mosaic == 0 and a.resume == "r/weights/last.pt"
+
+
+def test_main_passes_close_mosaic_resume_and_kd(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(train, "train_and_compress_model1", lambda data, **kw: seen.update(data=data, **kw) or {})
+    train.main(["--data", "d.yaml", "--close-mosaic", "0", "--resume", "w/last.pt", "--no-kd", "--epochs", "2"])
+    assert seen["data"] == "d.yaml" and seen["close_mosaic"] == 0 and seen["resume"] == "w/last.pt"
+    assert seen["kd"].weight == 0.0 and seen["epochs"] == 2
+    train.main(["--data", "d.yaml"])
+    assert seen["close_mosaic"] == 10 and seen["resume"] is None and seen["kd"].weight == 1.0
+
+
+def test_main_export_only_skips_training(monkeypatch):
+    monkeypatch.setattr(train, "train_and_compress_model1", lambda *a, **k: pytest.fail("must not train"))
+    monkeypatch.setattr(train, "export_and_quantize", lambda pt, imgsz: (pt + ".onnx", pt + "_int8.onnx"))
+    assert train.main(["--export-only", "e0.pt"]) == {"onnx": "e0.pt.onnx", "int8": "e0.pt_int8.onnx"}
+
+
+def test_export_and_quantize_writes_onnx_and_int8_next_to_pt(trained_tiny_run, tiny_yolo_dataset_module, tmp_path):
+    import shutil
+
+    pt = tmp_path / "e0.pt"
+    shutil.copy(trained_tiny_run["best_pt"], pt)
+    onnx_path, int8_path = train.export_and_quantize(str(pt), 320)
+    assert Path(onnx_path) == tmp_path / "e0.onnx" and Path(int8_path) == tmp_path / "e0_int8.onnx"
+    assert Path(onnx_path).stat().st_size > 0 and Path(int8_path).stat().st_size > 0
+    # the eval script reads the exported pair like any other model
+    r = evaluate.evaluate_pose_model(int8_path, str(tiny_yolo_dataset_module), latency_iters=1)
+    assert 0.0 <= r["pose_map50"] <= 1.0
+
+
+class _Interrupt(RuntimeError):
+    pass
+
+
+def test_resume_killed_run_completes_with_kd_and_exports(tiny_yolo_dataset, tmp_path):
+    """A 2-epoch KD run killed after epoch 1 resumes from last.pt, finishes epoch 2 with the KD criterion
+    re-attached (kd_kpt logged), and still exports ONNX + INT8."""
+    import functools
+
+    from ultralytics import YOLO
+
+    from ml_pipeline.models.compression.kd_trainer import PoseKDTrainer
+
+    common = dict(batch=2, workers=0, device="cpu", plots=False)
+    yolo = YOLO("yolov8n-pose.yaml")
+
+    def kill(trainer):
+        raise _Interrupt("simulated Kaggle kill after epoch 1")
+
+    yolo.add_callback("on_fit_epoch_end", kill)
+    with pytest.raises(_Interrupt):
+        yolo.train(trainer=functools.partial(PoseKDTrainer, kd=KDConfig()), data=str(tiny_yolo_dataset), epochs=2,
+                   imgsz=320, seed=0, project=str(tmp_path), name="killed", exist_ok=True, **common)
+    last = tmp_path / "killed" / "weights" / "last.pt"
+    assert last.exists() and train.is_resumable(YOLO(str(last)).ckpt)
+
+    out = train.train_and_compress_model1(str(tiny_yolo_dataset), resume=str(last), **common)
+    rows = _read_results(tmp_path / "killed" / "results.csv")
+    assert [int(float(r["epoch"])) for r in rows] == [1, 2]
+    assert "train/kd_kpt" in rows[0] and float(rows[-1]["train/kd_kpt"]) > 0
+    # the resumed epoch logged all 7 KD loss items (a plain 5-item v8PoseLoss would leave the row short)
+    assert None not in rows[-1] and all(v not in (None, "") for v in rows[-1].values())
+    assert Path(out["best_pt"]).parent == last.parent and Path(out["int8"]).exists()
+
+    # Re-running the resume on the now-finished (optimizer-stripped) last.pt only re-exports, no retraining.
+    assert not train.is_resumable(YOLO(str(last)).ckpt)
+    again = train.train_and_compress_model1(str(tiny_yolo_dataset), resume=str(last), **common)
+    assert again["best_pt"] == out["best_pt"]
+    assert len(_read_results(tmp_path / "killed" / "results.csv")) == 2
+
+
+def _read_results(path):
+    import csv
+
+    with open(path, encoding="utf-8") as f:
+        return [{k.strip(): v for k, v in r.items()} for r in csv.DictReader(f)]
 
 
 @pytest.mark.parametrize("weight", [1.0, 0.0])
