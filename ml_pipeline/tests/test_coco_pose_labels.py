@@ -51,3 +51,20 @@ def test_write_labels_removes_cache_and_requires_teacher(tiny_coco, tmp_path):
     assert not (d / "x.cache").exists() and not sibling.exists()
     with pytest.raises(KeyError):
         write_labels(recs, sorted(recs), d, teacher={11: np.zeros((17, 3))})
+
+
+def test_nonfinite_or_out_of_range_teacher_values_are_sanitised(tiny_coco):
+    """NaN/inf coords or scores, and scores < 0 or > 1, would make Ultralytics drop the image: never emit them."""
+    rec = load_person_instances(tiny_coco)[A_ID]
+    inst = rec.instances[0]
+    t = np.tile([[20.0, 20.0, 0.9]], (17, 1))
+    t[0, 0] = np.nan  # NaN x -> coord finite in [0, 1], score 0
+    t[1, 1] = np.inf  # inf y -> coord finite in [0, 1], score 0
+    t[2, 2] = np.nan  # NaN score -> 0
+    t[3, 2] = -0.5  # negative score -> 0
+    t[4, 2] = 1.7  # > 1 -> 1
+    vals = np.array(format_label_line(inst, rec.width, rec.height, t).split()[5 + 51 :], float).reshape(17, 3)
+    assert np.isfinite(vals).all()
+    assert (vals >= 0).all() and (vals <= 1).all()
+    assert vals[0, 2] == 0 and vals[1, 2] == 0 and vals[2, 2] == 0 and vals[3, 2] == 0
+    assert vals[4, 2] == 1.0 and vals[5, 2] == pytest.approx(0.9)

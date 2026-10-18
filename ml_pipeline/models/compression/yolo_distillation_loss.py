@@ -134,12 +134,12 @@ class PoseKDLoss(v8PoseLoss):
         area = xyxy2xywh(target_bboxes_px[masks] / strides[:, 0])[:, 2:].prod(1, keepdim=True)  # grid units
         pred_kpt = pred_kpts[masks]
 
-        score = t_kpt[..., 2]
+        score = t_kpt[..., 2].clamp(0.0, 1.0)  # clamped once, shared by kd_kpt weights and the kd_vis target
         kpt_weight = score * (score >= self.kd.score_thresh)  # low-confidence teacher points fully masked
         kd_kpt = self.keypoint_loss(pred_kpt, t_kpt, kpt_weight, area)
 
         if pred_kpt.shape[-1] == 3:
-            kd_vis = self.bce_pose(pred_kpt[..., 2], score.clamp(0.0, 1.0))  # soft target: raw teacher score
+            kd_vis = self.bce_pose(pred_kpt[..., 2], score)  # soft target: teacher score
         else:
             kd_vis = pred_kpt[..., :0].sum()
         return kd_kpt, kd_vis

@@ -105,6 +105,9 @@ def build_teacher_cache(records: dict[int, ImageRecord], image_ids: list[int],
     n = len(ann_ids)
     if n:
         print(f"teacher: {n} instances, {(time.time() - t0) / n * 1000:.1f} s per 1000 instances")
+        bad = int((~np.isfinite(np.concatenate(kpts))).any(-1).sum())
+        if bad:
+            print(f"teacher: WARNING {bad} non-finite keypoint predictions (written as score 0 in labels)")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(
         out_path,

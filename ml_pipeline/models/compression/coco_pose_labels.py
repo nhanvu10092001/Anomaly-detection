@@ -80,14 +80,14 @@ def format_label_line(
 
     if teacher_kpts is not None:
         t = np.asarray(teacher_kpts, dtype=np.float64).reshape(NUM_KPTS, 3)
+        # Ultralytics drops the WHOLE image if any label value is NaN or a keypoint score is < -0.01, so
+        # non-finite coords are mapped into [0, 1] and scores clipped to [0, 1] (NaN / outside image -> 0).
         for tx, ty, ts in t:
             nx, ny = tx / width, ty / height
-            inside = 0.0 <= nx <= 1.0 and 0.0 <= ny <= 1.0
-            parts += [
-                f"{min(max(nx, 0.0), 1.0):.6f}",
-                f"{min(max(ny, 0.0), 1.0):.6f}",
-                f"{(ts if inside else 0.0):.6f}",
-            ]
+            inside = bool(0.0 <= nx <= 1.0 and 0.0 <= ny <= 1.0)  # False for NaN coords
+            score = float(np.clip(ts, 0.0, 1.0)) if inside and np.isfinite(ts) else 0.0
+            nx, ny = np.clip(np.nan_to_num([nx, ny], nan=0.0, posinf=1.0, neginf=0.0), 0.0, 1.0)
+            parts += [f"{nx:.6f}", f"{ny:.6f}", f"{score:.6f}"]
     return " ".join(parts)
 
 
