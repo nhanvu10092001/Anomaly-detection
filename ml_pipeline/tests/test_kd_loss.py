@@ -156,3 +156,61 @@ def test_gradient_flows_only_to_student(model, batch34):
     loss.sum().backward()
     assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in model.parameters())
     assert not batch34["keypoints"].requires_grad  # teacher labels are constants
+
+
+def test_kd_kpt_mixed_strides_matches_hand_computed_oks(model):
+    """Each positive anchor uses its OWN stride for teacher coords and box area (grid units)."""
+    crit = PoseKDLoss(model, KDConfig())
+    strides = torch.tensor([8.0, 16.0, 8.0, 32.0])
+    a = len(strides)
+    masks = torch.ones(1, a, dtype=torch.bool)
+    target_gt_idx = torch.zeros(1, a, dtype=torch.long)
+    stride_tensor = strides[:, None]
+    teacher = torch.zeros(1, 1, 17, 3)
+    teacher[..., 0] = torch.linspace(10, 60, 17)
+    teacher[..., 1] = torch.linspace(5, 55, 17)
+    teacher[..., 2] = torch.linspace(0.4, 1.0, 17)  # all >= tau, distinct weights
+    boxes_px = torch.tensor([0.0, 0.0, 64.0, 64.0]).expand(1, a, 4).clone()
+    pred = torch.zeros(1, a, 17, 3)
+    pred[0, :, :, :2] = teacher[0, 0, :, :2] / strides[:, None, None]
+
+    kd_kpt, _ = crit.calculate_kd_loss(masks, target_gt_idx, teacher, stride_tensor, boxes_px, pred)
+    assert float(kd_kpt) == pytest.approx(0.0, abs=1e-6)
+
+    shift = 1.0  # grid units, on every anchor
+    pred[0, :, :, 0] += shift
+    kd_kpt2, _ = crit.calculate_kd_loss(masks, target_gt_idx, teacher, stride_tensor, boxes_px, pred)
+
+    sigmas = crit.keypoint_loss.sigmas.cpu()
+    score = teacher[0, 0, :, 2]
+    per_anchor = []
+    for s in strides:
+        area = (64.0 / s) ** 2  # grid-unit box area for this anchor's stride
+        e = shift**2 / ((2 * sigmas) ** 2 * (area + 1e-9) * 2)
+        factor = 17 / (17 + 1e-9)
+        per_anchor.append(factor * (1 - torch.exp(-e)) * score)
+    expected = torch.stack(per_anchor).mean()
+    assert float(kd_kpt2) == pytest.approx(float(expected), rel=1e-5)
+    # Sanity: a single-stride computation (all stride 8) would differ, so the test is stride-sensitive.
+    e8 = shift**2 / ((2 * sigmas) ** 2 * ((64.0 / 8) ** 2 + 1e-9) * 2)
+    assert float(kd_kpt2) != pytest.approx(float(((1 - torch.exp(-e8)) * score).mean()), rel=1e-3)
+
+
+def test_out_of_range_teacher_score_is_clamped_for_both_terms(model):
+    """Scores > 1 are clamped once: kd_kpt weights and the kd_vis target both see 1.0."""
+    crit = PoseKDLoss(model, KDConfig())
+    a = 2
+    masks = torch.ones(1, a, dtype=torch.bool)
+    target_gt_idx = torch.zeros(1, a, dtype=torch.long)
+    stride_tensor = torch.full((a, 1), 8.0)
+    boxes_px = torch.tensor([0.0, 0.0, 64.0, 64.0]).expand(1, a, 4).clone()
+    teacher = torch.zeros(1, 1, 17, 3)
+    teacher[..., 0] = torch.linspace(10, 60, 17)
+    teacher[..., 1] = torch.linspace(5, 55, 17)
+    pred = torch.randn(1, a, 17, 3, generator=torch.Generator().manual_seed(0))
+    t_hi, t_one = teacher.clone(), teacher.clone()
+    t_hi[..., 2], t_one[..., 2] = 1.5, 1.0
+    hi = crit.calculate_kd_loss(masks, target_gt_idx, t_hi, stride_tensor, boxes_px, pred)
+    one = crit.calculate_kd_loss(masks, target_gt_idx, t_one, stride_tensor, boxes_px, pred)
+    torch.testing.assert_close(hi[0], one[0])
+    torch.testing.assert_close(hi[1], one[1])
