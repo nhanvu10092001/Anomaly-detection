@@ -185,11 +185,16 @@ Toàn bộ các bước chuẩn bị dữ liệu, huấn luyện, chưng cất t
 # Bước 0: Huấn luyện & lượng tử hóa INT8 cho Stage 0 Person Presence Gate (128x128)
 PYTHONPATH=. backend/.venv/bin/python ml_pipeline/00_train_model0_person_gate.py
 
-# Bước 1: Chuẩn bị dataset COCO-Pose cho Stage 1
-PYTHONPATH=. backend/.venv/bin/python ml_pipeline/01_prepare_dataset_model1.py
+# Bước 1: Chuẩn bị COCO-Pose cho Stage 1: lần 1 -> cache teacher ViTPose++-Huge (GPU, kiểm AP >= 0.75) -> lần 2 (nhãn 34 điểm)
+# (chạy đầy đủ trên Kaggle: ml_pipeline/kaggle/stage1_distill.ipynb; venv ML: .venv-ml, requirements-model1.txt)
+PYTHONPATH=. python ml_pipeline/01_prepare_dataset_model1.py --ann-dir <coco>/annotations --images-root <coco> --out-root <out> --n-train 20000 --seed 0
+PYTHONPATH=. python ml_pipeline/01b_cache_vitpose_teacher.py --ann <coco>/annotations/person_keypoints_train2017.json --images <coco>/train2017     --subset-file <out>/train_subset_ids.txt --out teacher_cache.npz     --eval-val-ann <coco>/annotations/person_keypoints_val2017.json --eval-val-images <coco>/val2017
+PYTHONPATH=. python ml_pipeline/01_prepare_dataset_model1.py --ann-dir <coco>/annotations --images-root <coco> --out-root <out> --n-train 20000 --seed 0 --teacher-cache teacher_cache.npz
 
-# Bước 2: Huấn luyện, Distillation và xuất ONNX INT8 cho Stage 1 YOLOv8n-pose (imgsz=320)
-PYTHONPATH=. backend/.venv/bin/python ml_pipeline/02_train_model1_pose.py
+# Bước 2: Huấn luyện KD (E2; E1 baseline thêm --no-kd) và xuất ONNX INT8 cho Stage 1 YOLOv8n-pose (imgsz=320),
+# đánh giá bằng 06; --deploy mới copy vào edge/assets/checkpoints/
+PYTHONPATH=. python ml_pipeline/02_train_model1_pose.py --data <out>/coco-pose-kd.yaml --name e2_distill --epochs 30
+PYTHONPATH=. python ml_pipeline/06_eval_model1_pose.py --data <out>/coco-pose-kd.yaml --model E2=ml_pipeline/data/runs/e2_distill/weights/best_int8.onnx
 
 # Bước 3: Trích xuất keypoints 10 Hz (cửa sổ 30 frames = 3.0s) từ UR Fall & Le2i cho Stage 2
 PYTHONPATH=. backend/.venv/bin/python ml_pipeline/03_prepare_dataset_model2.py
