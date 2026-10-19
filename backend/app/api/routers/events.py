@@ -1,4 +1,6 @@
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, func
 from app.db.session import get_db
@@ -111,3 +113,21 @@ async def acknowledge_event(event_id: str, db: AsyncSession = Depends(get_db)):
         "success": True,
         "event": event
     }
+
+
+class StatusUpdate(BaseModel):
+    status: Literal["UNRESOLVED", "CONFIRMED", "FALSE_ALARM", "RESOLVED"]
+
+
+@router.patch("/{event_id}/status", response_model=AcknowledgeResponse)
+async def update_event_status(event_id: str, body: StatusUpdate, db: AsyncSession = Depends(get_db)):
+    """Phân loại sự cố: CONFIRMED (ngã thật), FALSE_ALARM (báo động giả), RESOLVED (đã xử lý)."""
+    res = await db.execute(select(FallEvent).where(FallEvent.event_id == event_id))
+    event = res.scalar_one_or_none()
+    if not event:
+        raise HTTPException(status_code=404, detail="Không tìm thấy sự kiện")
+    event.status = body.status
+    event.acknowledged = body.status != "UNRESOLVED"
+    await db.commit()
+    await db.refresh(event)
+    return {"success": True, "event": event}

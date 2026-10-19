@@ -1,7 +1,6 @@
 """
-Pipeline Step 5 (Alternative): Huấn luyện Supervised 1D-CNN Binary Classifier cho Model 2
-Thay vì dùng Anomaly AutoEncoder, chúng ta dùng học có giám sát (Supervised Learning)
-vì tập dữ liệu Le2i + URFD hiện đã có đủ hàng ngàn mẫu Fall và Normal.
+Pipeline Step 4: Huấn luyện và Lượng tử hóa INT8 mô hình Supervised 1D-CNN Binary Classifier (Stage 2)
+Huấn luyện có giám sát (Supervised Learning) trên tập dữ liệu chuỗi khung xương Le2i + URFD.
 """
 
 import os

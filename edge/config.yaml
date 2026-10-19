@@ -50,10 +50,6 @@ anomaly_models:
   supervised_classifier:
     name: Supervised 1D-CNN Classifier INT8 (ONNX Runtime)
     path: assets/checkpoints/supervised_classifier_int8.onnx
-    size_str: 112.7 KB
+    size_str: 94.7 KB
     threshold: 0.580000
-  pruned_student:
-    name: Pruned Student INT8 (ONNX Runtime)
-    path: assets/checkpoints/pruned_student_int8.onnx
-    size_str: 43 KB
-    threshold: 0.066803
+

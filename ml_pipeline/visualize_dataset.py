@@ -203,34 +203,22 @@ def extract_video_rich_records_by_track(
 class Model2Scorer:
     def __init__(self):
         self.sup_sess = None
-        self.ae_sess = None
         sup_path = "edge/assets/checkpoints/supervised_classifier_int8.onnx"
-        ae_path = "edge/assets/checkpoints/pruned_student_int8.onnx"
         if os.path.exists(sup_path):
             try:
                 self.sup_sess = ort.InferenceSession(sup_path, providers=["CPUExecutionProvider"])
             except Exception:
                 pass
-        if os.path.exists(ae_path):
-            try:
-                self.ae_sess = ort.InferenceSession(ae_path, providers=["CPUExecutionProvider"])
-            except Exception:
-                pass
 
-    def score_window(self, window_30x34: np.ndarray) -> tuple[float | None, float | None]:
-        """Trả về (fall_prob_supervised, mse_autoencoder)."""
+    def score_window(self, window_30x34: np.ndarray) -> float | None:
+        """Trả về xác suất té ngã fall_prob_supervised."""
         x = window_30x34.astype(np.float32)[np.newaxis, :, :]  # (1, 30, 34)
         prob = None
-        mse = None
         if self.sup_sess is not None:
             in_name = self.sup_sess.get_inputs()[0].name
             out = self.sup_sess.run(None, {in_name: x})[0]
             prob = float(np.squeeze(out))
-        if self.ae_sess is not None:
-            in_name = self.ae_sess.get_inputs()[0].name
-            recon = self.ae_sess.run(None, {in_name: x})[0]
-            mse = float(np.mean((x - recon) ** 2))
-        return prob, mse
+        return prob
 
 
 # =============================================================================
@@ -258,7 +246,6 @@ def render_composite_frame(
     clip_name: str,
     is_augmented_flip: bool = False,
     fall_prob: float | None = None,
-    ae_mse: float | None = None,
     video_w: int = 640,
     video_h: int = 480,
     panel_w: int = 340,
@@ -540,14 +527,9 @@ def render_composite_frame(
         cv2.LINE_AA,
     )
 
-    if fall_prob is not None or ae_mse is not None:
-        score_parts = []
-        if fall_prob is not None:
-            score_parts.append(f"1D-CNN Prob: {fall_prob:.3f}")
-        if ae_mse is not None:
-            score_parts.append(f"AE MSE: {ae_mse:.4f}")
-        score_str = " | ".join(score_parts)
-        score_color = (80, 120, 255) if (fall_prob is not None and fall_prob >= 0.5) else (100, 240, 150)
+    if fall_prob is not None:
+        score_str = f"1D-CNN Prob: {fall_prob:.3f}"
+        score_color = (80, 120, 255) if fall_prob >= 0.5 else (100, 240, 150)
         cv2.putText(
             right_panel,
             score_str,
@@ -620,7 +602,7 @@ def render_training_window_video(
             mat_rs[:, [j1, j2], :] = mat_rs[:, [j2, j1], :]
         mat = mat_rs.reshape(30, 34)
 
-    fall_prob, ae_mse = scorer.score_window(mat)
+    fall_prob = scorer.score_window(mat)
 
     rendered_frames: list[np.ndarray] = []
     for step_idx, rec in enumerate(window_records):
@@ -633,7 +615,6 @@ def render_training_window_video(
             clip_name=sample["clip_name"],
             is_augmented_flip=is_flip,
             fall_prob=fall_prob,
-            ae_mse=ae_mse,
         )
         rendered_frames.append(comp)
 
@@ -674,7 +655,7 @@ def render_full_clip_sliding_window(
             win_recs = records[: end_idx + 1]
             step_i = end_idx
             win_lbl = f"WARMUP BUFFER ({end_idx + 1:02d}/30)"
-            fall_prob, ae_mse = 0.0, 0.0
+            fall_prob = 0.0
         else:
             win_recs = records[end_idx - 29 : end_idx + 1]
             step_i = 29
@@ -687,7 +668,7 @@ def render_full_clip_sliding_window(
                 win_lbl = f"TRANSITION ({fall_cnt} fall frms)"
 
             mat = np.array([r["feat_norm"] for r in win_recs], dtype=np.float32)
-            fall_prob, ae_mse = scorer.score_window(mat)
+            fall_prob = scorer.score_window(mat)
 
         comp = render_composite_frame(
             rec=records[end_idx],
@@ -698,7 +679,6 @@ def render_full_clip_sliding_window(
             clip_name=clip_name,
             is_augmented_flip=False,
             fall_prob=fall_prob,
-            ae_mse=ae_mse,
         )
         rendered_frames.append(comp)
 
@@ -893,7 +873,7 @@ def render_multi_person_3stage_demo(
 
             if len(buffers[tid]) == 30:
                 win_30x34 = np.array(buffers[tid], dtype=np.float32)
-                prob, _ = scorer.score_window(win_30x34)
+                prob = scorer.score_window(win_30x34)
                 sc = float(prob) if prob is not None else 0.0
                 scores[tid] = sc
                 is_falls[tid] = sc > 0.336

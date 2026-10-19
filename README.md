@@ -40,7 +40,7 @@ flowchart TD
     D --> E["Stage 1B: Multi-Person Pose Tracker<br/>(ByteTrack 2-Stage + IoU / Mid-Hip / 17-Keypoint Hungarian)"]
     E --> F["Stage 2: Per-Person Temporal Fall Detection<br/>(Độc lập cho từng Track ID #1, #2, ..., #N)"]
     F --> G["Chuẩn hóa giải phẫu học [-3, +3] & Cửa sổ trượt 30 frames (10 Hz = 3.0s)<br/>+ Kiểm tra sinh cơ học (Biomechanical Posture Verification)"]
-    G --> H["Model 2 ONNX INT8:<br/>• Supervised 1D-CNN Classifier (94.7 KB)<br/>• Pruned Student 1D-CNN AutoEncoder (43.0 KB)"]
+    G --> H["Model 2 ONNX INT8:<br/>• Supervised 1D-CNN Classifier (94.7 KB)"]
     H --> I["Debounce Filter (3/5 frames) ➔ Cảnh báo FALL_DETECTED theo từng người"]
 ```
 
@@ -54,9 +54,8 @@ flowchart TD
 3. **Stage 2 — Per-Person Temporal Skeleton Fall Detection (`edge/engine/preprocessor.py` + `edge/engine/model_manager.py` + `edge/engine/pipeline.py`):**
    - **Quản lý trạng thái độc lập theo từng người:** Mỗi `Track ID` sở hữu một `PersonTrackState` riêng gồm **Time-gated Ring Buffer 30 frames** lấy mẫu chuẩn **10 Hz** ($\Delta t = 100\text{ms} \rightarrow$ **3.0 giây**) và bộ lọc **Debounce (`3/5` frames)** riêng.
    - **Tiền xử lý giải phẫu học & Kiểm tra sinh cơ học (`PosePreprocessor`):** Nội suy các khớp bị khuất hoặc bị cắt ở mép khung hình; chuẩn hóa tọa độ tương đối theo tâm hông (`mid-hip`) và chiều dài thân (`torso_size`) về đoạn $[-3.0, +3.0]$ tạo tensor $[1, 30, 34]$. Tích hợp hàm `compute_upright_posture_factor()` nhận diện các tư thế sinh hoạt bình thường (đứng, đi bộ, ngồi ghế, cúi nhặt đồ) để triệt tiêu cảnh báo giả.
-   - **Hỗ trợ chuyển đổi nóng (Dynamic Hot-Swap) 2 kiến trúc Model 2 ONNX INT8:**
-     - `supervised_classifier` *(Mặc định)*: **Supervised 1D-CNN Binary Classifier (`supervised_classifier_int8.onnx`, 94.7 KB)** dự đoán trực tiếp xác suất ngã $p \in [0, 1]$.
-     - `pruned_student`: **Pruned Student 1D-CNN AutoEncoder (`pruned_student_int8.onnx`, 43.0 KB)** nén từ Teacher Bi-GRU qua Knowledge Distillation & L1 Pruning, phát hiện ngã dựa trên đột biến sai số tái tạo (Reconstruction MSE).
+   - **Mô hình phân loại chuỗi thời gian ONNX INT8:**
+     - `supervised_classifier`: **Supervised 1D-CNN Binary Classifier (`supervised_classifier_int8.onnx`, 94.7 KB)** dự đoán trực tiếp xác suất ngã $p \in [0, 1]$.
 
 ---
 
@@ -64,9 +63,8 @@ flowchart TD
 
 - **Theo dõi & Phát hiện ngã đa người (Multi-Person Tracking & Per-Person Fall Detection):** Định danh độc lập từng người trong khung hình (`ID #1, ID #2, ...`), hiển thị khung xương đổi màu theo trạng thái từng cá nhân.
 - **Nén mô hình đa tầng cho Edge SBC (Model Compression Suite):**
-  - **Knowledge Distillation:** Chưng cất tri thức từ `ViTPose-Huge` / `YOLOv8m-pose` sang `YOLOv8n-pose` (Stage 1) và từ `Teacher Bi-GRU AutoEncoder` sang `Compact 1D-CNN Student` (Stage 2).
   - **Pruning & INT8 Quantization:** Ràng buộc runtime chỉ nạp mô hình **ONNX INT8** chạy trên `CPUExecutionProvider`, hoạt động mượt mà trong giới hạn container `2 Cores CPU / 2GB RAM`.
-- **Dynamic Model Switcher & Live Webcam Mode:** Chuyển đổi tức thời giữa các mô hình ONNX INT8 ngay trên giao diện web; hỗ trợ luồng video từ **Edge Device**, kịch bản **CCTV UR Fall thực tế**, và **Webcam trực tiếp từ trình duyệt** (được Backend chuyển tiếp về Edge để suy luận).
+- **Live Webcam & Edge Video Mode:** Hỗ trợ luồng video từ **Edge Device**, kịch bản **CCTV UR Fall thực tế**, và **Webcam trực tiếp từ trình duyệt** (được Backend chuyển tiếp về Edge để suy luận).
 - **Hệ sinh thái Microservices hoàn chỉnh (9 Docker Containers):**
   - **Edge Agent:** Báo động âm thanh tại chỗ (`alarm_siren.wav` / còi GPIO), đẩy ảnh snapshot sự cố lên **MinIO**, phát bản tin lên **Apache Kafka** (`aiot.telemetry`, `aiot.alerts`) và truyền phát qua WebSocket song công tới Backend.
   - **Central Backend & Storage:** Lưu trữ lịch sử sự kiện vào **PostgreSQL 16** (hỗ trợ xác nhận xử lý sự cố `Acknowledge`), cung cấp metrics thời gian thực cho **Prometheus** & **Grafana**.
@@ -77,12 +75,11 @@ flowchart TD
 
 | Tầng xử lý (Stage) | Mô hình | Định dạng | Kích thước | Độ trễ CPU (ms) | Ghi chú hiệu năng |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **Stage 0: Person Gate** | `PersonPresenceCNN` (128x128) | ONNX INT8 | **53.8 KB** | **~0.60 ms** | Ngắt sớm khi phòng trống |
-| **Stage 1: Pose Detector** | `YOLOv8m-pose` (Teacher) | PyTorch FP32 | 50.80 MB | 229.70 ms | Mô hình Teacher gốc |
-| **Stage 1: Pose Detector** | `YOLOv8n-pose` (Student, `imgsz=320`) | **ONNX INT8** | **3.48 MB** | **~29.70 ms** | Nén **14.6x**, giữ nguyên mAP |
-| **Stage 2: Fall / Anomaly** | `Teacher Bi-GRU AutoEncoder` | PyTorch FP32 | 1395.9 KB | 2.40 ms | Teacher AutoEncoder |
-| **Stage 2: Fall / Anomaly** | `Pruned Student 1D-CNN AutoEncoder` | **ONNX INT8** | **43.0 KB** | **0.063 ms** | Nén **32.4x** (>15,000 FPS) |
-| **Stage 2: Fall Classifier** | `Supervised 1D-CNN Classifier` | **ONNX INT8** | **94.7 KB** | **~0.12 ms** | Accuracy **97.8%**, F1 **94.6%** |
+| **Stage 0: Person Gate** | `PersonPresenceCNN` (128x128) | **ONNX INT8** | **53.8 KB** | **~0.46 ms** | Ngắt sớm khi phòng trống (F1 **94.7%**) |
+| **Stage 1: Pose Detector** | `YOLOv8n-pose` (`imgsz=320`) | PyTorch FP32 | 6.49 MB | 18.88 ms | Mô hình Baseline FP32 |
+| **Stage 1: Pose Detector** | `YOLOv8n-pose` (`imgsz=320`) | **ONNX INT8** | **3.40 MB** | **~15.26 ms** | Giảm **47.6%** dung lượng, giữ nguyên mAP |
+| **Stage 2: Fall Classifier** | `Supervised 1D-CNN Classifier` | PyTorch FP32 | 356.0 KB | 0.15 ms | Mô hình Baseline FP32 |
+| **Stage 2: Fall Classifier** | `Supervised 1D-CNN Classifier` | **ONNX INT8** | **94.7 KB** | **~0.08 ms** | Nén **3.76x**, Accuracy **99.9%**, F1 **99.87%** |
 
 ---
 
@@ -194,10 +191,7 @@ PYTHONPATH=. backend/.venv/bin/python ml_pipeline/02_train_model1_pose.py
 # Bước 3: Trích xuất keypoints 10 Hz (cửa sổ 30 frames = 3.0s) từ UR Fall & Le2i cho Stage 2
 PYTHONPATH=. backend/.venv/bin/python ml_pipeline/03_prepare_dataset_model2.py
 
-# Bước 4: Huấn luyện Teacher -> Distill Student -> Prune -> Quantize INT8 (AutoEncoder)
-PYTHONPATH=. backend/.venv/bin/python ml_pipeline/04_train_model2_anomaly.py
-
-# Bước 5 (Mặc định): Huấn luyện & Quantize INT8 cho Supervised 1D-CNN Classifier
+# Bước 4: Huấn luyện & Quantize INT8 cho Supervised 1D-CNN Classifier (Stage 2)
 PYTHONPATH=. backend/.venv/bin/python ml_pipeline/05_train_model2_supervised_classifier.py
 
 # Công cụ trực quan hóa dữ liệu & render video demo kiến trúc 3 tầng đa người
@@ -212,7 +206,7 @@ PYTHONPATH=. backend/.venv/bin/python ml_pipeline/visualize_dataset.py
 - `GET /health` — Kiểm tra trạng thái hoạt động của Backend và kết nối Kafka.
 - `GET /api/v1/info` — Thông tin cấu hình hệ thống.
 - `GET /api/models` — Danh sách các mô hình ONNX INT8 khả dụng và mô hình đang kích hoạt trên Edge.
-- `POST /api/models/switch` — Gửi lệnh hoán đổi nóng (Hot-swap) mô hình Stage 2 xuống Edge (`supervised_classifier` / `pruned_student`).
+- `POST /api/models/switch` — Gửi lệnh chuyển đổi mô hình Stage 2 xuống Edge (`supervised_classifier`).
 - `POST /api/simulate-fall` — Gửi lệnh kích hoạt kịch bản té ngã thực tế xuống Edge.
 - `GET /api/video-feed` — Luồng video MJPEG trực tiếp (`multipart/x-mixed-replace`).
 - `GET /api/events` — Truy vấn danh sách lịch sử sự cố té ngã.

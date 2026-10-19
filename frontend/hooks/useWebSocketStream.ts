@@ -46,6 +46,7 @@ export interface FallAlert {
   snapshot_key?: string;
   model_used?: string;
   acknowledged?: boolean;
+  status?: 'UNRESOLVED' | 'CONFIRMED' | 'FALSE_ALARM' | 'RESOLVED';
 }
 
 export type CameraState = 'starting' | 'live' | 'error';
@@ -69,12 +70,7 @@ const DEFAULT_MODELS: Record<string, ModelInfo> = {
   supervised_classifier: {
     name: 'Supervised 1D-CNN Classifier INT8 (ONNX Runtime)',
     size_str: '94.7 KB',
-    threshold: 0.5,
-  },
-  pruned_student: {
-    name: 'Pruned Student 1D-CNN AutoEncoder INT8 (ONNX Runtime)',
-    size_str: '43.0 KB',
-    threshold: 0.066803,
+    threshold: 0.58,
   },
 };
 
@@ -92,6 +88,10 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
   const [isSwitchingModel, setIsSwitchingModel] = useState<boolean>(false);
   const [backendUrl] = useState<string>(() => resolveInitialBackendUrl(initialBackendUrl));
   const [reconnectToken, setReconnectToken] = useState<number>(0);
+  const [lastTelemetryAt, setLastTelemetryAt] = useState<number>(0);
+  const [edgeOnline, setEdgeOnline] = useState<boolean>(false);
+  const [telemetryWsUp, setTelemetryWsUp] = useState<boolean>(false);
+  const [videoWsUp, setVideoWsUp] = useState<boolean>(false);
 
   const wsBase = backendUrl.replace(/^http/, 'ws');
 
@@ -141,6 +141,7 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
       wsVideo.onopen = () => {
         if (!active) return;
         setIsConnected(true);
+        setVideoWsUp(true);
         setCameraError(null);
       };
 
@@ -173,6 +174,7 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
       wsVideo.onclose = () => {
         if (!active) return;
         setIsConnected(false);
+        setVideoWsUp(false);
         setStreamFps(0);
         retryTimer = setTimeout(connectVideo, 2000);
       };
@@ -209,7 +211,10 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
       wsTel = new WebSocket(`${wsBase}/ws/telemetry`);
 
       wsTel.onopen = () => {
-        if (active) setIsConnected(true);
+        if (active) {
+          setIsConnected(true);
+          setTelemetryWsUp(true);
+        }
       };
 
       wsTel.onmessage = (event) => {
@@ -225,6 +230,7 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
 
           const data: TelemetryData = parsed;
           setTelemetry(data);
+          setLastTelemetryAt(Date.now());
           if (data.camera_connected === false) {
             setCameraState('error');
             setCameraError('Thiết bị biên chưa nhận được tín hiệu từ camera vật lý (/dev/video0)');
@@ -241,7 +247,10 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
       };
 
       wsTel.onclose = () => {
-        if (active) retryTimer = setTimeout(connectTelemetry, 2000);
+        if (active) {
+          setTelemetryWsUp(false);
+          retryTimer = setTimeout(connectTelemetry, 2000);
+        }
       };
 
       wsTel.onerror = () => wsTel?.close();
@@ -258,6 +267,37 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
       }
     };
   }, [wsBase, reconnectToken]);
+
+  // Edge được coi là offline nếu > 3s không có telemetry mới
+  useEffect(() => {
+    const id = setInterval(() => {
+      setEdgeOnline(lastTelemetryAt > 0 && Date.now() - lastTelemetryAt < 3000);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [lastTelemetryAt]);
+
+  const setEventStatus = useCallback(
+    async (eventId: string, status: NonNullable<FallAlert['status']>) => {
+      try {
+        const res = await fetch(`${backendUrl}/api/events/${eventId}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status })
+        });
+        if (res.ok) {
+          setAlerts((prev) =>
+            prev.map((a) =>
+              a.event_id === eventId ? { ...a, status, acknowledged: status !== 'UNRESOLVED' } : a
+            )
+          );
+          setLatestAlert((cur) => (cur?.event_id === eventId ? null : cur));
+        }
+      } catch (err) {
+        console.error('Lỗi cập nhật trạng thái sự cố:', err);
+      }
+    },
+    [backendUrl]
+  );
 
   const retryCamera = useCallback(() => setReconnectToken((n) => n + 1), []);
 
@@ -303,6 +343,10 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
     backendUrl,
     retryCamera,
     switchModel,
-    acknowledgeAlert
+    acknowledgeAlert,
+    setEventStatus,
+    edgeOnline,
+    telemetryWsUp,
+    videoWsUp
   };
 }
