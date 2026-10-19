@@ -1,144 +1,138 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
+import { Activity, BarChart3, ListChecks, ServerCog, WifiOff } from 'lucide-react';
 import { useWebSocketStream } from '@/hooks/useWebSocketStream';
 import VideoPlayer from '@/components/VideoPlayer';
 import TelemetryChart from '@/components/TelemetryChart';
 import MetricsHUD from '@/components/MetricsHUD';
 import AlertBanner from '@/components/AlertBanner';
 import EventLogsTable from '@/components/EventLogsTable';
+import AnalyticsPanel from '@/components/AnalyticsPanel';
+import SystemHealth from '@/components/SystemHealth';
+import PreferenceToggles from '@/components/PreferenceToggles';
+import { useI18n } from '@/lib/preferences';
+
+type Tab = 'live' | 'incidents' | 'analytics' | 'system';
+
+const TABS: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'live', label: 'Giám sát trực tiếp', icon: Activity },
+  { id: 'incidents', label: 'Sự cố', icon: ListChecks },
+  { id: 'analytics', label: 'Phân tích', icon: BarChart3 },
+  { id: 'system', label: 'Hệ thống', icon: ServerCog }
+];
 
 export default function Home() {
-  const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
-  const {
-    frameUrl,
-    streamFps,
-    telemetry,
-    scoreHistory,
-    isConnected,
-    cameraState,
-    cameraError,
-    retryCamera,
-    switchModel,
-    availableModels,
-    isSwitchingModel,
-    alerts,
-    latestAlert,
-    acknowledgeAlert,
-    backendUrl: resolvedBackendUrl
-  } = useWebSocketStream(backendUrl);
+  const { t } = useI18n();
+  const [tab, setTab] = useState<Tab>('live');
+  const s = useWebSocketStream(process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000');
+  const { telemetry, alerts, latestAlert } = s;
 
-  const status = telemetry?.status ?? 'NORMAL';
+  const status = s.edgeOnline ? (telemetry?.status ?? 'NORMAL') : 'NORMAL';
   const anomalyScore = telemetry?.anomaly_score ?? 0;
-  const threshold = telemetry?.threshold ?? 0.5;
-  const modelName = telemetry?.active_model_name;
-  const unresolvedCount = alerts.filter((a) => !a.acknowledged).length;
-  const displayStreamFps = streamFps > 0 ? streamFps : (telemetry?.stream_fps || telemetry?.fps);
+  const threshold = telemetry?.threshold ?? 0.58;
+  const unresolved = alerts.filter((a) => !a.acknowledged).length;
+  const displayStreamFps = s.streamFps > 0 ? s.streamFps : (telemetry?.stream_fps || telemetry?.fps);
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col font-sans selection:bg-zinc-700 selection:text-white">
-      {/* Thanh điều hướng trên cùng (Top Operational Bar) */}
-      <header className="border-b border-zinc-800 bg-zinc-950 sticky top-0 z-30 px-4 sm:px-6 h-14 flex items-center">
-        <div className="max-w-7xl w-full mx-auto flex justify-between items-center gap-4">
+    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
+      <header className="sticky top-0 z-30 border-b border-zinc-800 bg-zinc-950/90 backdrop-blur">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex items-center gap-2">
-              <span
-                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                  status === 'FALL_DETECTED'
-                    ? 'bg-red-500'
-                    : isConnected
-                      ? 'bg-emerald-500'
-                      : 'bg-zinc-600'
-                }`}
-              />
-              <h1 className="text-sm sm:text-base font-semibold tracking-tight text-zinc-100 truncate">
-                Giám sát phát hiện té ngã
-              </h1>
-            </div>
-            <span className="hidden md:inline text-zinc-700">/</span>
-            <span className="hidden md:inline text-xs text-zinc-400 font-mono truncate">
-              {modelName || 'Đang đồng bộ cấu hình từ thiết bị biên...'}
+            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${status === 'FALL_DETECTED' ? 'bg-red-500 animate-pulse' : s.edgeOnline ? 'bg-emerald-500' : 'bg-zinc-600'}`} />
+            <h1 className="text-sm sm:text-base font-semibold tracking-tight truncate">{t('Trung tâm giám sát té ngã')}</h1>
+            <span className="hidden md:inline text-xs text-zinc-500 font-mono truncate">{telemetry?.active_model_name ?? t('Đang đồng bộ thiết bị biên…')}</span>
+          </div>
+          <div className="flex items-center gap-2 text-xs shrink-0">
+            <PreferenceToggles />
+            {unresolved > 0 && (
+              <button type="button" onClick={() => setTab('incidents')} className="px-2.5 py-1 rounded-md bg-red-950 border border-red-800 text-red-300 font-mono tabular-nums cursor-pointer">
+                {unresolved} {t('chờ xử lý')}
+              </button>
+            )}
+            <span className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-zinc-900 border border-zinc-800 font-mono">
+              <span className={`w-1.5 h-1.5 rounded-full ${s.edgeOnline ? 'bg-emerald-500' : 'bg-red-500'}`} />
+              {s.edgeOnline ? t('Edge trực tuyến') : t('Edge ngoại tuyến')}
             </span>
           </div>
-
-          <div className="flex items-center gap-2.5 text-xs shrink-0">
-            {unresolvedCount > 0 && (
-              <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded bg-red-950/90 border border-red-800 text-red-300 font-mono tabular-nums">
-                <span>Sự cố chờ xử lý:</span>
-                <strong className="text-white">{unresolvedCount}</strong>
-              </div>
-            )}
-
-            <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-zinc-900 border border-zinc-800 font-mono">
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  isConnected ? 'bg-emerald-500' : 'bg-red-500'
-                }`}
-              />
-              <span className="text-zinc-300">
-                {isConnected ? 'Trực tuyến' : 'Mất kết nối'}
-              </span>
-            </div>
-          </div>
         </div>
+        <nav className="max-w-7xl mx-auto px-4 sm:px-6 flex gap-1 overflow-x-auto" aria-label={t('Điều hướng chính')}>
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              aria-current={tab === id ? 'page' : undefined}
+              className={`flex items-center gap-2 px-3 py-2.5 text-sm border-b-2 whitespace-nowrap cursor-pointer transition-colors ${
+                tab === id ? 'border-sky-500 text-zinc-50' : 'border-transparent text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {t(label)}
+              {id === 'incidents' && unresolved > 0 && <span className="px-1.5 rounded bg-red-600 text-[10px] font-semibold text-white">{unresolved}</span>}
+            </button>
+          ))}
+        </nav>
       </header>
 
-      {/* Nội dung chính (2-Tier Operational Layout) */}
       <main className="max-w-7xl w-full mx-auto p-4 sm:p-6 flex flex-col gap-4 flex-1">
-        {/* Thanh cảnh báo sự cố khẩn cấp (chỉ hiển thị khi phát hiện ngã) */}
         <AlertBanner
           status={status}
           anomalyScore={anomalyScore}
           threshold={threshold}
-          onAcknowledgeLatest={
-            latestAlert && !latestAlert.acknowledged
-              ? () => acknowledgeAlert(latestAlert.event_id)
-              : undefined
-          }
+          onAcknowledgeLatest={latestAlert && !latestAlert.acknowledged ? () => s.setEventStatus(latestAlert.event_id, 'CONFIRMED') : undefined}
         />
 
-        {/* TẦNG 1: Giám sát trực tiếp (Camera + Biểu đồ) & Cột Thông số/Điều khiển */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* Cột Trái (8 cột): Màn hình Camera & Biểu đồ chuỗi thời gian */}
-          <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-4">
-            <VideoPlayer
-              frameUrl={frameUrl}
-              telemetry={telemetry}
-              status={status}
-              isConnected={isConnected}
-              cameraState={cameraState}
-              cameraError={cameraError}
-              fps={displayStreamFps}
-              onRetryCamera={retryCamera}
-            />
-
-            <TelemetryChart
-              scoreHistory={scoreHistory}
-              threshold={threshold}
-              currentScore={anomalyScore}
-              status={status}
-            />
+        {!s.edgeOnline && s.telemetryWsUp && (
+          <div role="status" className="flex items-center gap-3 rounded-lg border border-amber-800 bg-amber-950/60 px-4 py-3 text-sm text-amber-200">
+            <WifiOff className="w-4 h-4 shrink-0" />
+            {t('Backend đã kết nối nhưng thiết bị biên không gửi dữ liệu. Kiểm tra Edge Agent và camera — hệ thống đang KHÔNG giám sát.')}
           </div>
+        )}
 
-          {/* Cột Phải (4 cột): Hiệu năng, Đổi mô hình AI & Danh sách người trong khung hình */}
-          <div className="lg:col-span-5 xl:col-span-4">
-            <MetricsHUD
-              telemetry={telemetry}
-              availableModels={availableModels}
-              isSwitchingModel={isSwitchingModel}
-              onSwitchModel={switchModel}
-            />
+        {tab === 'live' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-4">
+              <VideoPlayer
+                frameUrl={s.frameUrl}
+                telemetry={telemetry}
+                status={status}
+                isConnected={s.isConnected}
+                cameraState={s.cameraState}
+                cameraError={s.cameraError}
+                fps={displayStreamFps}
+                onRetryCamera={s.retryCamera}
+              />
+              <TelemetryChart
+                scoreHistory={s.scoreHistory}
+                threshold={threshold}
+                currentScore={anomalyScore}
+                status={status}
+              />
+            </div>
+            <div className="lg:col-span-5 xl:col-span-4 flex flex-col h-full">
+              <MetricsHUD
+                telemetry={telemetry}
+                availableModels={s.availableModels}
+                isSwitchingModel={s.isSwitchingModel}
+                onSwitchModel={s.switchModel}
+              />
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* TẦNG 2: Bảng quản lý nhật ký sự cố */}
-        <EventLogsTable
-          alerts={alerts}
-          backendUrl={resolvedBackendUrl}
-          onAcknowledge={acknowledgeAlert}
-        />
+        {tab === 'incidents' && (
+          <EventLogsTable alerts={alerts} backendUrl={s.backendUrl} onAcknowledge={s.acknowledgeAlert} onSetStatus={s.setEventStatus} />
+        )}
+
+        {tab === 'analytics' && <AnalyticsPanel alerts={alerts} />}
+
+        {tab === 'system' && (
+          <SystemHealth backendUrl={s.backendUrl} telemetry={telemetry} edgeOnline={s.edgeOnline} telemetryWsUp={s.telemetryWsUp} videoWsUp={s.videoWsUp} />
+        )}
       </main>
     </div>
   );
 }
+
 

@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Video, RefreshCw, Eye, EyeOff } from 'lucide-react';
+import { Video, RefreshCw, Eye, EyeOff, VideoOff, RotateCcw } from 'lucide-react';
 import { CameraState, TelemetryData } from '@/hooks/useWebSocketStream';
+import { useI18n } from '@/lib/preferences';
 
 const SKELETON_PAIRS: [number, number][] = [
   [0, 1], [0, 2], [1, 3], [2, 4],           // Đầu
@@ -10,6 +11,9 @@ const SKELETON_PAIRS: [number, number][] = [
   [5, 11], [6, 12], [11, 12],               // Thân
   [11, 13], [13, 15], [12, 14], [14, 16]    // Chân
 ];
+
+type VideoSize = 'S' | 'M' | 'L';
+const VIDEO_MAX_WIDTH: Record<VideoSize, string> = { S: '420px', M: '560px', L: '100%' };
 
 const TRACK_PALETTE = [
   '#10b981', // ID 1: Emerald
@@ -100,12 +104,26 @@ export default function VideoPlayer({
   fps,
   onRetryCamera
 }: VideoPlayerProps) {
+  const { t, locale } = useI18n();
   const isFall = status === 'FALL_DETECTED';
   const [currentTime, setCurrentTime] = useState<string>('');
   const [showSkeleton, setShowSkeleton] = useState<boolean>(true);
+  const [size, setSizeState] = useState<VideoSize>('L');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const tracksRef = useRef<Map<number, InterpolatedTrack>>(new Map());
   const stage0PresentRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('aiot.videoSize');
+      if (saved === 'S' || saved === 'M' || saved === 'L') setSizeState(saved);
+    } catch { /* bỏ qua */ }
+  }, []);
+
+  const setSize = (v: VideoSize) => {
+    setSizeState(v);
+    try { window.localStorage.setItem('aiot.videoSize', v); } catch { /* bỏ qua */ }
+  };
 
   const isLive = cameraState === 'live' && isConnected && telemetry?.camera_connected !== false;
   const deviceId = telemetry?.device_id || 'edge-cam-01';
@@ -113,11 +131,11 @@ export default function VideoPlayer({
 
   useEffect(() => {
     const updateTime = () =>
-      setCurrentTime(new Date().toLocaleTimeString('vi-VN', { hour12: false }));
+      setCurrentTime(new Date().toLocaleTimeString(locale, { hour12: false }));
     updateTime();
     const interval = setInterval(updateTime, 1000);
     return () => clearInterval(interval);
-  }, []);
+  }, [locale]);
 
   // Cập nhật mục tiêu nội suy (10 Hz) mỗi khi nhận gói Telemetry mới từ Edge
   useEffect(() => {
@@ -142,9 +160,9 @@ export default function VideoPlayer({
       const existing = map.get(tid);
       if (existing) {
         const elapsed = now - existing.updatedAt;
-        const t = Math.min(1, Math.max(0, elapsed / INTERPOLATION_DURATION_MS));
-        const curBbox = interpolateBbox(existing.prevBbox, existing.targetBbox, t);
-        const curKps = interpolateKeypoints(existing.prevKeypoints, existing.targetKeypoints, t);
+        const ratio = Math.min(1, Math.max(0, elapsed / INTERPOLATION_DURATION_MS));
+        const curBbox = interpolateBbox(existing.prevBbox, existing.targetBbox, ratio);
+        const curKps = interpolateKeypoints(existing.prevKeypoints, existing.targetKeypoints, ratio);
 
         map.set(tid, {
           track_id: tid,
@@ -182,9 +200,9 @@ export default function VideoPlayer({
         } else {
           // Giữ nguyên (hold) bbox hiện tại khi chờ nhịp kế tiếp
           const elapsed = now - tr.updatedAt;
-          const t = Math.min(1, Math.max(0, elapsed / INTERPOLATION_DURATION_MS));
-          const heldBbox = interpolateBbox(tr.prevBbox, tr.targetBbox, t);
-          const heldKps = interpolateKeypoints(tr.prevKeypoints, tr.targetKeypoints, t);
+          const ratio = Math.min(1, Math.max(0, elapsed / INTERPOLATION_DURATION_MS));
+          const heldBbox = interpolateBbox(tr.prevBbox, tr.targetBbox, ratio);
+          const heldKps = interpolateKeypoints(tr.prevKeypoints, tr.targetKeypoints, ratio);
           map.set(tid, {
             ...tr,
             prevBbox: heldBbox,
@@ -216,9 +234,9 @@ export default function VideoPlayer({
               }
 
               const elapsed = now - tr.updatedAt;
-              const t = Math.min(1, Math.max(0, elapsed / INTERPOLATION_DURATION_MS));
-              const bbox = interpolateBbox(tr.prevBbox, tr.targetBbox, t);
-              const kps = interpolateKeypoints(tr.prevKeypoints, tr.targetKeypoints, t);
+              const ratio = Math.min(1, Math.max(0, elapsed / INTERPOLATION_DURATION_MS));
+              const bbox = interpolateBbox(tr.prevBbox, tr.targetBbox, ratio);
+              const kps = interpolateKeypoints(tr.prevKeypoints, tr.targetKeypoints, ratio);
 
               const trackId = tr.track_id ?? 1;
               const personFall = tr.status === 'FALL_DETECTED';
@@ -285,7 +303,7 @@ export default function VideoPlayer({
               ctx.lineTo(x2, y2 - cornerLen);
               ctx.stroke();
 
-              const statusTxt = personFall ? 'NGÃ' : 'Bình thường';
+              const statusTxt = personFall ? t('NGÃ') : t('Bình thường');
               const scoreTxt = typeof tr.anomaly_score === 'number' ? ` · ${tr.anomaly_score.toFixed(2)}` : '';
               const bufTxt = typeof tr.buffer_len === 'number' && tr.buffer_len < 30 ? ` (${tr.buffer_len}/30)` : '';
               const label = `#${trackId} ${statusTxt}${scoreTxt}${bufTxt}`;
@@ -320,20 +338,17 @@ export default function VideoPlayer({
 
     rafId = requestAnimationFrame(renderLoop);
     return () => cancelAnimationFrame(rafId);
-  }, [showSkeleton]);
-
-  let placeholder = 'Đang kết nối luồng video từ thiết bị biên...';
-  if (cameraState === 'error') placeholder = 'Chưa nhận được tín hiệu video từ camera thực tế';
-  else if (isConnected && !frameUrl) placeholder = 'Đã kết nối. Đang chờ khung hình từ camera...';
+  }, [showSkeleton, t]);
 
   return (
     <div
-      className={`bg-zinc-900 rounded-lg overflow-hidden border transition-colors flex flex-col ${
+      style={{ maxWidth: VIDEO_MAX_WIDTH[size] }}
+      className={`w-full h-full mx-auto bg-zinc-900 rounded-lg overflow-hidden border transition-colors flex flex-col min-h-0 ${
         isFall ? 'border-red-500' : 'border-zinc-800'
       }`}
     >
-      {/* Thanh công cụ Camera phía trên (NVR Top Bar) */}
-      <div className="px-3.5 py-2.5 bg-zinc-900 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+      {/* Thanh công cụ Camera phía trên */}
+      <div className="px-3.5 py-2 bg-zinc-900 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5">
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">
             <span
@@ -347,27 +362,44 @@ export default function VideoPlayer({
           <span className="text-zinc-700">|</span>
 
           <span className="text-xs text-zinc-400 font-mono tabular-nums">
-            {isLive ? 'LIVE · 640×480' : 'CHỜ TÍN HIỆU CAMERA'}
+            {isLive ? 'LIVE · 640×480' : t('CHỜ TÍN HIỆU CAMERA')}
           </span>
 
           {isLive && stage0Idle && (
             <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700 text-[11px] font-mono">
-              Chế độ chờ (Không có người)
+              {t('Chế độ chờ (Không có người)')}
             </span>
           )}
 
           {isFall && (
             <span className="px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-semibold tracking-wide">
-              PHÁT HIỆN NGÃ
+              {t('PHÁT HIỆN NGÃ')}
             </span>
           )}
         </div>
 
         <div className="flex items-center gap-2">
+          <div role="group" aria-label={t('Cỡ khung video')} className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5">
+            {(['S', 'M', 'L'] as VideoSize[]).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setSize(v)}
+                aria-pressed={size === v}
+                title={`${t('Cỡ khung video')}: ${v}`}
+                className={`px-2 py-0.5 rounded text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
+                  size === v ? 'bg-zinc-700 text-zinc-50' : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={() => setShowSkeleton((s) => !s)}
-            title="Ẩn/hiện khung xương và khung bám sát đối tượng"
+            title={t('Ẩn/hiện khung xương và khung bám sát đối tượng')}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
               showSkeleton
                 ? 'bg-zinc-800 border-zinc-600 text-zinc-100'
@@ -375,7 +407,7 @@ export default function VideoPlayer({
             }`}
           >
             {showSkeleton ? <Eye className="w-3.5 h-3.5 text-emerald-400" /> : <EyeOff className="w-3.5 h-3.5" />}
-            <span>Khung xương</span>
+            <span>{t('Khung xương')}</span>
           </button>
 
           <span className="pl-1 font-mono tabular-nums text-xs text-zinc-400">
@@ -391,7 +423,7 @@ export default function VideoPlayer({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={frameUrl}
-              alt="Luồng camera trực tiếp"
+              alt={t('Luồng camera trực tiếp')}
               className="w-full h-full object-contain select-none pointer-events-none"
             />
             <canvas
@@ -402,36 +434,57 @@ export default function VideoPlayer({
             />
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center gap-3 text-zinc-500 py-16 px-6 text-center">
-            <div className="p-3.5 rounded-lg bg-zinc-900 border border-zinc-800">
-              <Video className="w-8 h-8 text-zinc-600" />
-            </div>
-            <p className="text-sm text-zinc-400">{placeholder}</p>
-            {cameraError && <p className="text-xs text-red-400 max-w-md">{cameraError}</p>}
-            <button
-              type="button"
-              onClick={onRetryCamera}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition-colors cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Kết nối lại
-            </button>
+          <div className="flex flex-col items-center justify-center gap-3 text-zinc-500 py-8 px-6 text-center">
+            {!isConnected ? (
+              <>
+                <VideoOff className="w-10 h-10 text-zinc-600" />
+                <p className="text-xs font-medium text-zinc-400">
+                  {cameraError ? t(cameraError) : t('Đang kết nối luồng video từ thiết bị biên...')}
+                </p>
+                {onRetryCamera && (
+                  <button
+                    type="button"
+                    onClick={onRetryCamera}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 transition-colors border border-zinc-700 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    {t('Kết nối lại')}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="p-3.5 rounded-lg bg-zinc-900 border border-zinc-800">
+                  <Video className="w-8 h-8 text-zinc-600" />
+                </div>
+                <p className="text-sm text-zinc-400">{t('Đang chờ tín hiệu camera...')}</p>
+                {cameraError && <p className="text-xs text-red-400 max-w-md">{t(cameraError)}</p>}
+                <button
+                  type="button"
+                  onClick={onRetryCamera}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  {t('Kết nối lại')}
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
 
-      {/* Thanh thông tin chân Camera (NVR Footer Status) */}
-      <div className="px-3.5 py-2 bg-zinc-900 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+      {/* Thanh thông tin chân Camera */}
+      <div className="px-3.5 py-1.5 bg-zinc-900 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400 shrink-0">
         <div className="flex items-center gap-4">
           <span>
-            Số người trong vùng ngắm:{' '}
+            {t('Số người trong vùng ngắm:')}{' '}
             <strong className="font-mono tabular-nums text-zinc-200">
               {telemetry?.person_count ?? 0}
             </strong>
           </span>
           {telemetry?.stage0_prob !== undefined && (
             <span className="hidden sm:inline">
-              Xác suất có người (Stage 0):{' '}
+              {t('Xác suất có người (Stage 0):')}{' '}
               <span className="font-mono tabular-nums text-zinc-300">
                 {(telemetry.stage0_prob * 100).toFixed(0)}%
               </span>
@@ -441,7 +494,7 @@ export default function VideoPlayer({
 
         <div className="flex items-center gap-3 font-mono tabular-nums">
           <span>
-            Tốc độ luồng:{' '}
+            {t('Tốc độ luồng:')}{' '}
             <strong className="text-zinc-200">
               {fps !== undefined ? `${fps.toFixed(1)} FPS` : '-- FPS'}
             </strong>

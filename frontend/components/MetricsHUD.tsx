@@ -3,6 +3,7 @@
 import React from 'react';
 import { Check, Users } from 'lucide-react';
 import { ModelInfo, TelemetryData } from '@/hooks/useWebSocketStream';
+import { useI18n } from '@/lib/preferences';
 
 interface MetricsHUDProps {
   telemetry: TelemetryData | null;
@@ -17,6 +18,7 @@ export default function MetricsHUD({
   isSwitchingModel = false,
   onSwitchModel
 }: MetricsHUDProps) {
+  const { t } = useI18n();
   const fps = telemetry?.fps ?? 0;
   const totalLat = telemetry?.latency_total_ms ?? 0;
   const stage0Lat = telemetry?.latency_stage0_ms ?? 0;
@@ -34,12 +36,12 @@ export default function MetricsHUD({
     fps >= 8 ? 'text-emerald-400' : fps >= 5 ? 'text-amber-400' : 'text-zinc-300';
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 h-full">
       {/* Khối 1: Hiệu năng xử lý thời gian thực */}
       <section className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 flex flex-col gap-3.5">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
           <h2 className="text-sm font-semibold text-zinc-100">
-            Hiệu năng xử lý tại biên
+            {t('Hiệu năng xử lý tại biên')}
           </h2>
           <span className="text-[11px] font-mono text-zinc-500">
             ONNX Runtime INT8
@@ -48,7 +50,7 @@ export default function MetricsHUD({
 
         <div className="grid grid-cols-2 gap-3">
           <div className="bg-zinc-950/70 border border-zinc-800/90 rounded-md p-3">
-            <span className="text-xs text-zinc-400 block">Tốc độ xử lý</span>
+            <span className="text-xs text-zinc-400 block">{t('Tốc độ xử lý')}</span>
             <div className="flex items-baseline gap-1.5 mt-1 font-mono tabular-nums">
               <span className={`text-2xl font-bold ${fpsStatusColor}`}>
                 {fps.toFixed(1)}
@@ -58,7 +60,7 @@ export default function MetricsHUD({
           </div>
 
           <div className="bg-zinc-950/70 border border-zinc-800/90 rounded-md p-3">
-            <span className="text-xs text-zinc-400 block">Tổng độ trễ / frame</span>
+            <span className="text-xs text-zinc-400 block">{t('Tổng độ trễ / frame')}</span>
             <div className="flex items-baseline gap-1.5 mt-1 font-mono tabular-nums">
               <span className="text-2xl font-bold text-zinc-100">
                 {totalLat.toFixed(1)}
@@ -119,15 +121,15 @@ export default function MetricsHUD({
         <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
           <div>
             <h2 className="text-sm font-semibold text-zinc-100">
-              Mô hình phát hiện (Stage 2)
+              {t('Mô hình phát hiện')}
             </h2>
             <p className="text-[11px] text-zinc-500">
-              Chọn để chuyển đổi trực tiếp mô hình trên thiết bị biên
+              {t('Chọn để chuyển đổi trực tiếp mô hình trên thiết bị biên')}
             </p>
           </div>
           {isSwitchingModel && (
             <span className="text-[11px] font-mono text-amber-400">
-              Đang nạp...
+              {t('Đang nạp...')}
             </span>
           )}
         </div>
@@ -154,9 +156,9 @@ export default function MetricsHUD({
                     </span>
                   </div>
                   <div className="flex items-center gap-3 mt-1 text-[11px] font-mono tabular-nums text-zinc-400">
-                    <span>Kích thước: {info.size_str}</span>
+                    <span>{t('Kích thước:')} {info.size_str}</span>
                     <span>•</span>
-                    <span>Ngưỡng: {info.threshold.toFixed(4)}</span>
+                    <span>{t('Ngưỡng:')} {info.threshold.toFixed(4)}</span>
                   </div>
                 </div>
 
@@ -170,10 +172,10 @@ export default function MetricsHUD({
                   {isSelected ? (
                     <>
                       <Check className="w-3 h-3" />
-                      Đang dùng
+                      {t('Đang dùng')}
                     </>
                   ) : (
-                    'Chọn'
+                    t('Chọn')
                   )}
                 </span>
               </button>
@@ -183,27 +185,27 @@ export default function MetricsHUD({
       </section>
 
       {/* Khối 3: Danh sách đối tượng đang theo dõi trong khung hình */}
-      <section className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 flex flex-col gap-3">
+      <section className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 flex flex-col gap-3 flex-1 min-h-0">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-zinc-400" />
             <h2 className="text-sm font-semibold text-zinc-100">
-              Đối tượng đang theo dõi
+              {t('Đối tượng đang theo dõi')}
             </h2>
           </div>
           <span className="text-xs font-mono tabular-nums text-zinc-400">
-            {persons.length} người
+            {persons.length} {t('người')}
           </span>
         </div>
 
         {persons.length === 0 ? (
-          <div className="py-5 text-center text-xs text-zinc-500 bg-zinc-950/50 rounded-md border border-zinc-800/70">
+          <div className="flex-1 flex items-center justify-center p-5 text-center text-xs text-zinc-500 bg-zinc-950/50 rounded-md border border-zinc-800/70">
             {telemetry?.stage0_person_present === false
-              ? 'Không phát hiện người trong khung hình (Stage 0 đang tạm ngưng Pose).'
-              : 'Chưa có đối tượng nào được ghi nhận trong khung hình.'}
+              ? t('Không phát hiện người trong khung hình (Stage 0 đang tạm ngưng Pose).')
+              : t('Chưa có đối tượng nào được ghi nhận trong khung hình.')}
           </div>
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2 overflow-y-auto flex-1 pr-1">
             {persons.map((p) => {
               const isPersonFall = p.status === 'FALL_DETECTED';
               const bufPct = Math.min(100, Math.round(((p.buffer_len ?? 0) / 30) * 100));
@@ -218,7 +220,7 @@ export default function MetricsHUD({
                 >
                   <div className="flex items-center justify-between font-mono tabular-nums">
                     <span className="font-semibold">
-                      Đối tượng #{p.track_id}
+                      {t('Đối tượng')} #{p.track_id}
                     </span>
                     <span
                       className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
@@ -227,13 +229,13 @@ export default function MetricsHUD({
                           : 'bg-zinc-800 text-emerald-400'
                       }`}
                     >
-                      {isPersonFall ? 'PHÁT HIỆN NGÃ' : 'Bình thường'}
+                      {isPersonFall ? t('PHÁT HIỆN NGÃ') : t('Bình thường')}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-400">
-                    <span>Điểm bất thường: <strong className="text-zinc-200">{p.anomaly_score.toFixed(4)}</strong></span>
-                    <span>Cửa sổ đệm: {p.buffer_len}/30 mẫu ({bufPct}%)</span>
+                    <span>{t('Điểm bất thường:')} <strong className="text-zinc-200">{p.anomaly_score.toFixed(4)}</strong></span>
+                    <span>{t('Cửa sổ đệm:')} {p.buffer_len}/30 {t('mẫu')} ({bufPct}%)</span>
                   </div>
                 </div>
               );

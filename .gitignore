@@ -230,7 +230,11 @@ datasets/*
 # Allow edge assets, checkpoints, and model files
 !edge/assets/
 !edge/assets/**
+!frontend/lib/
+!frontend/lib/**
+.DS_Store
 docs
 *.zip
 *.pdf
 *.png
+

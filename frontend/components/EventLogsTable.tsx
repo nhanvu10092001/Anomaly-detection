@@ -3,11 +3,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { CheckCircle, ExternalLink, X, ZoomIn } from 'lucide-react';
 import { FallAlert } from '@/hooks/useWebSocketStream';
+import { useI18n } from '@/lib/preferences';
 
 interface EventLogsTableProps {
   alerts: FallAlert[];
   backendUrl?: string;
   onAcknowledge: (eventId: string) => void;
+  onSetStatus?: (eventId: string, status: 'CONFIRMED' | 'FALSE_ALARM' | 'RESOLVED') => void;
 }
 
 type FilterMode = 'all' | 'unresolved' | 'resolved';
@@ -23,8 +25,10 @@ function resolveSnapshotUrl(url: string | undefined, backendUrl: string): string
 export default function EventLogsTable({
   alerts,
   backendUrl = 'http://localhost:8000',
-  onAcknowledge
+  onAcknowledge,
+  onSetStatus
 }: EventLogsTableProps) {
+  const { t, locale } = useI18n();
   const [selectedAlert, setSelectedAlert] = useState<FallAlert | null>(null);
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -92,16 +96,16 @@ export default function EventLogsTable({
         <div>
           <div className="flex items-center gap-2.5">
             <h2 className="text-sm font-semibold text-zinc-100">
-              Nhật ký sự cố té ngã
+              {t('Nhật ký sự cố té ngã')}
             </h2>
             {unresolvedCount > 0 && (
               <span className="px-2 py-0.5 rounded bg-red-950 text-red-400 border border-red-800 text-[11px] font-mono tabular-nums font-medium">
-                {unresolvedCount} chưa xử lý
+                {unresolvedCount} {t('chưa xử lý')}
               </span>
             )}
           </div>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Danh sách các sự kiện vượt ngưỡng bất thường được ghi nhận kèm ảnh hiện trường
+            {t('Danh sách các sự kiện vượt ngưỡng bất thường được ghi nhận kèm ảnh hiện trường')}
           </p>
         </div>
 
@@ -116,7 +120,7 @@ export default function EventLogsTable({
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            Tất cả ({alerts.length})
+            {t('Tất cả')} ({alerts.length})
           </button>
           <button
             type="button"
@@ -127,7 +131,7 @@ export default function EventLogsTable({
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            Chưa xử lý ({unresolvedCount})
+            {t('Chưa xử lý')} ({unresolvedCount})
           </button>
           <button
             type="button"
@@ -138,7 +142,7 @@ export default function EventLogsTable({
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            Đã xử lý ({resolvedCount})
+            {t('Đã xử lý')} ({resolvedCount})
           </button>
         </div>
       </div>
@@ -149,8 +153,8 @@ export default function EventLogsTable({
           <CheckCircle className="w-6 h-6 text-zinc-600" />
           <p className="text-xs font-medium text-zinc-400">
             {filterMode === 'unresolved'
-              ? 'Không có sự cố nào đang chờ xử lý'
-              : 'Chưa có sự cố té ngã nào được ghi nhận'}
+              ? t('Không có sự cố nào đang chờ xử lý')
+              : t('Chưa có sự cố té ngã nào được ghi nhận')}
           </p>
         </div>
       ) : (
@@ -158,24 +162,24 @@ export default function EventLogsTable({
           <table className="w-full text-left text-xs text-zinc-300">
             <thead className="bg-zinc-950 text-zinc-400 font-medium border-b border-zinc-800">
               <tr>
-                <th className="py-2.5 px-3.5">Thời gian</th>
-                <th className="py-2.5 px-3.5">Thiết bị</th>
-                <th className="py-2.5 px-3.5">Điểm / Ngưỡng</th>
-                <th className="py-2.5 px-3.5">Mô hình phát hiện</th>
-                <th className="py-2.5 px-3.5">Ảnh hiện trường</th>
-                <th className="py-2.5 px-3.5">Trạng thái</th>
-                <th className="py-2.5 px-3.5 text-right">Thao tác</th>
+                <th className="py-2.5 px-3.5">{t('Thời gian')}</th>
+                <th className="py-2.5 px-3.5">{t('Thiết bị')}</th>
+                <th className="py-2.5 px-3.5">{t('Điểm / Ngưỡng')}</th>
+                <th className="py-2.5 px-3.5">{t('Mô hình phát hiện')}</th>
+                <th className="py-2.5 px-3.5">{t('Ảnh hiện trường')}</th>
+                <th className="py-2.5 px-3.5">{t('Trạng thái')}</th>
+                <th className="py-2.5 px-3.5 text-right">{t('Thao tác')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/80 bg-zinc-900/40">
               {filteredAlerts.map((item) => {
                 const dateObj = new Date(item.timestamp * 1000);
-                const timeStr = dateObj.toLocaleTimeString('vi-VN', {
+                const timeStr = dateObj.toLocaleTimeString(locale, {
                   hour: '2-digit',
                   minute: '2-digit',
                   second: '2-digit'
                 });
-                const dateStr = dateObj.toLocaleDateString('vi-VN', {
+                const dateStr = dateObj.toLocaleDateString(locale, {
                   day: '2-digit',
                   month: '2-digit'
                 });
@@ -207,12 +211,12 @@ export default function EventLogsTable({
                           type="button"
                           onClick={() => setSelectedAlert(item)}
                           className="group relative w-14 h-10 rounded overflow-hidden border border-zinc-700 hover:border-zinc-400 transition-colors block cursor-pointer bg-black"
-                          title="Nhấn để phóng to ảnh hiện trường"
+                          title={t('Nhấn để phóng to ảnh hiện trường')}
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={resolvedSnap}
-                            alt="Ảnh chụp sự cố"
+                            alt={t('Ảnh chụp sự cố')}
                             className="object-cover w-full h-full group-hover:opacity-80 transition-opacity"
                           />
                           <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-black/40 transition-opacity">
@@ -220,31 +224,34 @@ export default function EventLogsTable({
                           </span>
                         </button>
                       ) : (
-                        <span className="text-zinc-600 text-[11px]">Không có ảnh</span>
+                        <span className="text-zinc-600 text-[11px]">{t('Không có ảnh')}</span>
                       )}
                     </td>
                     <td className="py-2.5 px-3.5 whitespace-nowrap">
-                      {item.acknowledged ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-zinc-800 text-zinc-300 border border-zinc-700">
-                          Đã xử lý
-                        </span>
+                      {item.status === 'FALSE_ALARM' ? (
+                        <span className="inline-flex px-2 py-0.5 rounded text-[11px] font-medium bg-amber-950/80 text-amber-300 border border-amber-800">{t('Báo động giả')}</span>
+                      ) : item.status === 'CONFIRMED' ? (
+                        <span className="inline-flex px-2 py-0.5 rounded text-[11px] font-medium bg-sky-950/80 text-sky-300 border border-sky-800">{t('Ngã thật')}</span>
+                      ) : item.acknowledged ? (
+                        <span className="inline-flex px-2 py-0.5 rounded text-[11px] font-medium bg-zinc-800 text-zinc-300 border border-zinc-700">{t('Đã xử lý')}</span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-red-950/90 text-red-400 border border-red-800">
-                          Chưa xử lý
-                        </span>
+                        <span className="inline-flex px-2 py-0.5 rounded text-[11px] font-medium bg-red-950/90 text-red-400 border border-red-800">{t('Chưa xử lý')}</span>
                       )}
                     </td>
                     <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
                       {!item.acknowledged ? (
-                        <button
-                          type="button"
-                          onClick={() => onAcknowledge(item.event_id)}
-                          className="px-2.5 py-1 rounded bg-zinc-100 hover:bg-white text-zinc-950 text-[11px] font-semibold transition-colors cursor-pointer"
-                        >
-                          Xác nhận đã xử lý
-                        </button>
+                        <div className="inline-flex gap-1.5">
+                          <button type="button" onClick={() => (onSetStatus ? onSetStatus(item.event_id, 'CONFIRMED') : onAcknowledge(item.event_id))} className="px-2.5 py-1 rounded bg-zinc-100 hover:bg-zinc-200 text-zinc-950 text-[11px] font-semibold cursor-pointer">
+                            {t('Ngã thật')}
+                          </button>
+                          {onSetStatus && (
+                            <button type="button" onClick={() => onSetStatus(item.event_id, 'FALSE_ALARM')} className="px-2.5 py-1 rounded border border-zinc-600 text-zinc-200 hover:bg-zinc-800 text-[11px] font-semibold cursor-pointer">
+                              {t('Báo giả')}
+                            </button>
+                          )}
+                        </div>
                       ) : (
-                        <span className="text-[11px] text-zinc-600 font-mono">Hoàn tất</span>
+                        <span className="text-[11px] text-zinc-600 font-mono">{t('Hoàn tất')}</span>
                       )}
                     </td>
                   </tr>
@@ -267,17 +274,17 @@ export default function EventLogsTable({
             <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
               <div>
                 <h3 id="snapshotDialogTitle" className="text-sm font-semibold text-zinc-100">
-                  Ảnh chụp hiện trường — Thiết bị {selectedAlert.device_id}
+                  {t('Ảnh chụp hiện trường — Thiết bị')} {selectedAlert.device_id}
                 </h3>
                 <p className="text-xs text-zinc-400 font-mono tabular-nums mt-0.5">
-                  Điểm bất thường: {selectedAlert.anomaly_score.toFixed(4)} (Ngưỡng: {selectedAlert.threshold.toFixed(4)})
+                  {t('Điểm bất thường:')} {selectedAlert.anomaly_score.toFixed(4)} ({t('Ngưỡng:')} {selectedAlert.threshold.toFixed(4)})
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => dialogRef.current?.close()}
                 className="p-1.5 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
-                aria-label="Đóng cửa sổ"
+                aria-label={t('Đóng cửa sổ')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -287,7 +294,7 @@ export default function EventLogsTable({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={selectedSnapshotUrl}
-                alt="Ảnh chụp sự cố té ngã"
+                alt={t('Ảnh chụp sự cố té ngã')}
                 className="max-h-[480px] w-auto object-contain"
                 onError={(e) => {
                   (e.target as HTMLImageElement).src =
@@ -302,9 +309,9 @@ export default function EventLogsTable({
                   href={selectedSnapshotUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-zinc-300 hover:text-white underline underline-offset-4"
+                  className="inline-flex items-center gap-1 text-zinc-300 hover:text-zinc-50 underline underline-offset-4"
                 >
-                  Mở ảnh gốc ở tab mới
+                  {t('Mở ảnh gốc ở tab mới')}
                   <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
@@ -316,9 +323,9 @@ export default function EventLogsTable({
                     onAcknowledge(selectedAlert.event_id);
                     dialogRef.current?.close();
                   }}
-                  className="px-3 py-1.5 rounded bg-zinc-100 hover:bg-white text-zinc-950 font-semibold cursor-pointer"
+                  className="px-3 py-1.5 rounded bg-zinc-100 hover:bg-zinc-200 text-zinc-950 font-semibold cursor-pointer"
                 >
-                  Xác nhận đã xử lý
+                  {t('Xác nhận đã xử lý')}
                 </button>
               )}
             </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { useI18n } from '@/lib/preferences';
 
 interface TelemetryChartProps {
   scoreHistory: number[];
@@ -15,14 +16,15 @@ export default function TelemetryChart({
   currentScore,
   status
 }: TelemetryChartProps) {
+  const { t } = useI18n();
   const isFall = status === 'FALL_DETECTED';
 
   const width = 560;
   const height = 136;
   const padLeft = 44;
   const padRight = 14;
-  const padTop = 14;
-  const padBottom = 22;
+  const padTop = 10;
+  const padBottom = 10;
 
   const safeThreshold = threshold > 0 ? threshold : 0.5;
   const maxVal = Math.max(safeThreshold * 1.8, ...scoreHistory, 0.1);
@@ -44,21 +46,21 @@ export default function TelemetryChart({
   const strokeColor = isFall ? '#ef4444' : '#10b981';
 
   return (
-    <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 flex flex-col gap-3">
+    <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 flex flex-col gap-2.5">
       <div className="flex flex-wrap justify-between items-center gap-2 border-b border-zinc-800 pb-2.5">
         <div>
           <h3 className="text-sm font-semibold text-zinc-100">
-            Biểu đồ điểm bất thường (Anomaly Score)
+            {t('Biểu đồ điểm bất thường')}
           </h3>
           <p className="text-xs text-zinc-500">
-            Cửa sổ 50 mẫu gần nhất (~5 giây @ 10Hz)
+            {t('Cửa sổ 50 mẫu gần nhất (~5 giây @ 10Hz)')}
           </p>
         </div>
 
         <div className="flex items-center gap-4 text-xs font-mono tabular-nums">
           <span className="flex items-center gap-1.5 text-zinc-400">
             <span className="w-3 border-t border-dashed border-amber-500 inline-block" />
-            Ngưỡng: <strong className="text-zinc-200">{safeThreshold.toFixed(4)}</strong>
+            {t('Ngưỡng:')} <strong className="text-zinc-200">{safeThreshold.toFixed(4)}</strong>
           </span>
           <span
             className={`px-2 py-0.5 rounded font-semibold border ${
@@ -67,7 +69,7 @@ export default function TelemetryChart({
                 : 'bg-zinc-800 text-emerald-400 border-zinc-700'
             }`}
           >
-            Hiện tại: {currentScore.toFixed(4)}
+            {t('Hiện tại:')} {currentScore.toFixed(4)}
           </span>
         </div>
       </div>
@@ -82,7 +84,7 @@ export default function TelemetryChart({
           </defs>
 
           {/* Đường lưới ngang & Nhãn trục Y */}
-          <line x1={padLeft} y1={padTop} x2={width - padRight} y2={padTop} stroke="#27272a" strokeWidth="1" />
+          <line x1={padLeft} y1={padTop} x2={width - padRight} y2={padTop} className="stroke-zinc-800" strokeWidth="1" />
           <text x={padLeft - 6} y={padTop + 4} textAnchor="end" className="fill-zinc-500 text-[10px] font-mono">
             {maxVal.toFixed(2)}
           </text>
@@ -92,7 +94,7 @@ export default function TelemetryChart({
             y1={padTop + plotH / 2}
             x2={width - padRight}
             y2={padTop + plotH / 2}
-            stroke="#27272a"
+            className="stroke-zinc-800"
             strokeWidth="1"
             strokeDasharray="2 2"
           />
@@ -102,7 +104,7 @@ export default function TelemetryChart({
             y1={padTop + plotH}
             x2={width - padRight}
             y2={padTop + plotH}
-            stroke="#27272a"
+            className="stroke-zinc-800"
             strokeWidth="1"
           />
           <text x={padLeft - 6} y={padTop + plotH + 3} textAnchor="end" className="fill-zinc-500 text-[10px] font-mono">
@@ -155,7 +157,7 @@ export default function TelemetryChart({
               cy={getY(currentScore)}
               r="3.5"
               fill={strokeColor}
-              stroke="#09090b"
+              className="stroke-zinc-950"
               strokeWidth="1.5"
             />
           )}
@@ -165,7 +167,7 @@ export default function TelemetryChart({
             -5.0s
           </text>
           <text x={width - padRight} y={height - 4} textAnchor="end" className="fill-zinc-500 text-[10px] font-mono">
-            Hiện tại
+            {t('Hiện tại')}
           </text>
         </svg>
       </div>

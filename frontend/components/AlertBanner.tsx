@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Volume2, VolumeX, Check } from 'lucide-react';
+import { useI18n } from '@/lib/preferences';
 
 interface AlertBannerProps {
   status: 'NORMAL' | 'FALL_DETECTED';
@@ -16,6 +17,7 @@ export default function AlertBanner({
   threshold,
   onAcknowledgeLatest
 }: AlertBannerProps) {
+  const { t } = useI18n();
   const isFall = status === 'FALL_DETECTED';
   const audioCtxRef = useRef<AudioContext | null>(null);
   const [isMuted, setIsMuted] = useState<boolean>(false);
@@ -66,12 +68,12 @@ export default function AlertBanner({
         </div>
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-bold text-white tracking-tight">
-              CẢNH BÁO SỰ CỐ: PHÁT HIỆN NGƯỜI TÉ NGÃ TRONG VÙNG GIÁM SÁT
+            <h2 className="text-sm font-bold text-zinc-50 tracking-tight">
+              {t('CẢNH BÁO SỰ CỐ: PHÁT HIỆN NGƯỜI TÉ NGÃ TRONG VÙNG GIÁM SÁT')}
             </h2>
           </div>
           <p className="text-xs text-red-200 mt-0.5 font-mono tabular-nums">
-            Điểm bất thường: <strong className="text-white">{anomalyScore.toFixed(4)}</strong> (Ngưỡng kích hoạt: {threshold.toFixed(4)})
+            {t('Điểm bất thường:')} <strong className="text-zinc-50">{anomalyScore.toFixed(4)}</strong> ({t('Ngưỡng kích hoạt:')} {threshold.toFixed(4)})
           </p>
         </div>
       </div>
@@ -83,7 +85,7 @@ export default function AlertBanner({
           className="px-2.5 py-1.5 rounded-md bg-red-900/60 hover:bg-red-900 border border-red-700/80 text-red-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
         >
           {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-          <span>{isMuted ? 'Đã tắt còi' : 'Tắt tiếng còi'}</span>
+          <span>{isMuted ? t('Đã tắt còi') : t('Tắt tiếng còi')}</span>
         </button>
 
         <button
@@ -95,17 +97,17 @@ export default function AlertBanner({
           }}
           className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
             notified
-              ? 'bg-emerald-700 text-white border border-emerald-500'
-              : 'bg-white hover:bg-zinc-100 text-red-950'
+              ? 'bg-emerald-600 text-white border border-emerald-500'
+              : 'bg-zinc-50 hover:bg-zinc-200 text-zinc-950'
           }`}
         >
           {notified ? (
             <>
               <Check className="w-3.5 h-3.5" />
-              <span>Đã ghi nhận xử lý</span>
+              <span>{t('Đã ghi nhận xử lý')}</span>
             </>
           ) : (
-            <span>Xác nhận & Báo trực ca</span>
+            <span>{t('Xác nhận & Báo trực ca')}</span>
           )}
         </button>
       </div>
