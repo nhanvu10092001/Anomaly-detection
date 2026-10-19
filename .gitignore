@@ -230,3 +230,7 @@ datasets/*
 # Allow edge assets, checkpoints, and model files
 !edge/assets/
 !edge/assets/**
+docs
+*.zip
+*.pdf
+*.png

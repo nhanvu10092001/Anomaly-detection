@@ -46,22 +46,16 @@ class ModelManager:
 
     def infer_reconstruction(self, window_30x34: np.ndarray) -> tuple[float, float]:
         """
-        Suy luận điểm bất thường / xác suất té ngã bằng ONNX Runtime INT8:
-        - Nếu model là Supervised Classifier (output shape (1, 1)): trả về trực tiếp xác suất ngã p trong [0, 1].
-        - Nếu model là AutoEncoder (output shape (1, 30, 34)): trả về Reconstruction MSE Loss.
+        Suy luận xác suất té ngã bằng mô hình Supervised 1D-CNN Classifier ONNX Runtime INT8:
+        Trả về trực tiếp xác suất ngã p trong [0, 1] và độ trễ suy luận (ms).
         """
         t0 = time.perf_counter()
         input_name = self.onnx_session.get_inputs()[0].name
         tensor_in = window_30x34[np.newaxis, ...].astype(np.float32)
         out = self.onnx_session.run(None, {input_name: tensor_in})[0]
         latency_ms = (time.perf_counter() - t0) * 1000.0
+        return float(np.squeeze(out)), latency_ms
 
-        if out.size == 1 or out.shape != tensor_in.shape:
-            return float(np.squeeze(out)), latency_ms
-
-        recon_np = out.squeeze(0)
-        mse = float(np.mean((window_30x34 - recon_np) ** 2))
-        return mse, latency_ms
 
     def get_model_info(self) -> dict:
         info = self.AVAILABLE_MODELS[self.active_model_key].copy()

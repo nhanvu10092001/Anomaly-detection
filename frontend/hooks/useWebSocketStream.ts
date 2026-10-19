@@ -69,12 +69,7 @@ const DEFAULT_MODELS: Record<string, ModelInfo> = {
   supervised_classifier: {
     name: 'Supervised 1D-CNN Classifier INT8 (ONNX Runtime)',
     size_str: '94.7 KB',
-    threshold: 0.5,
-  },
-  pruned_student: {
-    name: 'Pruned Student 1D-CNN AutoEncoder INT8 (ONNX Runtime)',
-    size_str: '43.0 KB',
-    threshold: 0.066803,
+    threshold: 0.58,
   },
 };
 

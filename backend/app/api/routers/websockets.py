@@ -29,11 +29,6 @@ def get_models():
             "size_str": "94.7 KB",
             "threshold": settings.DEFAULT_THRESHOLD,
         },
-        "pruned_student": {
-            "name": "Pruned Student 1D-CNN AutoEncoder INT8 (ONNX Runtime)",
-            "size_str": "43.0 KB",
-            "threshold": 0.066803,
-        },
     }
     return {
         "models": tel.get("available_models") or default_models,
