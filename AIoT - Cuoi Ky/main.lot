@@ -1,0 +1,22 @@
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {1.1}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Các ràng buộc kỹ thuật của hệ thống.}}{2}{table.caption.4}%
+\contentsline {table}{\numberline {1.2}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Kiến trúc bốn tầng của hệ thống.}}{3}{table.caption.6}%
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {2.1}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Danh sách 17 khớp xương theo chuẩn COCO Keypoints.}}{6}{table.caption.8}%
+\contentsline {table}{\numberline {2.2}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces So sánh các hướng tiếp cận phát hiện té ngã.}}{16}{table.caption.31}%
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {4.1}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Tổng Hợp các model được sử dụng}}{19}{table.caption.32}%
+\contentsline {table}{\numberline {4.2}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Kết quả evaluation model Classification}}{20}{table.caption.33}%
+\contentsline {table}{\numberline {4.3}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Evaluation Yolov8n-Pose Default \& Quantization}}{22}{table.caption.35}%
+\contentsline {table}{\numberline {4.4}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Evaluation Stage 2: 1D-CNN Fall Classifier Default \& Quantized}}{24}{table.caption.37}%
+\contentsline {table}{\numberline {4.5}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Tổng hợp so sánh các model }}{25}{table.caption.39}%
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {5.1}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Kích thước, độ trễ và bộ nhớ của Stage~1 ở bốn dạng (CPU, batch 1, warmup 20, 200 lần đo; độ trễ gồm tiền xử lý, suy luận và NMS).}}{28}{table.caption.40}%
+\contentsline {table}{\numberline {5.2}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Độ trung thành của các biến thể INT8 so với mô hình FP32 trên 300 khung hình UR Fall không dùng để hiệu chỉnh ($219$ người được FP32 phát hiện ở ngưỡng $0{,}25$).}}{28}{table.caption.42}%
+\contentsline {table}{\numberline {5.3}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Độ chính xác ước lượng tư thế trên COCO val2017 ở $320\times 320$ (2.346 ảnh, 6.352 người), đo bằng \texttt {06\_eval\_model1\_pose.py}.}}{29}{table.caption.43}%
+\contentsline {table}{\numberline {5.4}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Kết quả của Stage~0 (INT8 đang triển khai) trên tập kiểm thử 1.103 ảnh, ngưỡng $0{,}35$.}}{29}{table.caption.44}%
+\contentsline {table}{\numberline {5.5}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Kết quả của Stage~2 (INT8 đang triển khai) trên 2.810 cửa sổ 30 khung hình (181 té ngã), ngưỡng $0{,}58$.}}{30}{table.caption.45}%
+\contentsline {table}{\numberline {5.6}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Độ trễ toàn bộ chuỗi suy luận trên video UR Fall (\texttt {InferencePipeline} của thiết bị biên, chạy nhanh nhất có thể). Độ trễ là trung bình mỗi khung hình; Stage~1 và Stage~2 chỉ tính trên các khung hình mà tầng đó thực sự chạy.}}{30}{table.caption.46}%
+\addvspace {10\p@ }
+\addvspace {10\p@ }

@@ -1,0 +1,1171 @@
+% !TEX program = lualatex
+\documentclass[12pt,a4paper]{report}
+
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{vietnamese}
+\setotherlanguage{english}
+\setmainfont{Latin Modern Roman}[
+  SmallCapsFont={lmromancaps10-regular.otf}
+]
+\setmonofont{Latin Modern Mono}[
+  Scale=MatchLowercase,
+  BoldFont={lmmonolt10-bold.otf},
+  BoldItalicFont={lmmonolt10-boldoblique.otf}
+]
+
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=2.5cm,headheight=15pt}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,
+                decorations.pathmorphing,backgrounds,shapes.multipart,
+                chains,trees,mindmap}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=3pt,parsep=0pt}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\usepackage{listings}
+\usepackage{float}
+\IfFileExists{algorithm.sty}{\usepackage{algorithm}}{}
+\IfFileExists{algpseudocode.sty}{\usepackage{algpseudocode}}{}
+\IfFileExists{needspace.sty}{\usepackage{needspace}}{\newcommand{\needspace}[1]{}}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figs/}}
+\setlength{\emergencystretch}{2em}
+\Urlmuskip=0mu plus 1mu
+
+% --- Điền thông tin báo cáo ---
+\newcommand{\UniversityName}{ĐẠI HỌC QUỐC GIA THÀNH PHỐ HỒ CHÍ MINH}
+\newcommand{\SchoolName}{TRƯỜNG ĐẠI HỌC KHOA HỌC TỰ NHIÊN}
+\newcommand{\ReportTitle}{[Anomaly Detection]}
+\newcommand{\CourseName}{AIoT}
+\newcommand{\StudentName}{[HỌ VÀ TÊN]}
+\newcommand{\StudentID}{[MÃ SỐ SINH VIÊN]}
+\newcommand{\SupervisorName}{[GIẢNG VIÊN HƯỚNG DẪN]}
+\newcommand{\ReportLocation}{[THÀNH PHỐ]}
+\newcommand{\ReportYear}{[NĂM]}
+
+\newcommand{\reportlogo}[1]{%
+  \IfFileExists{img/hcmus-logo.png}{%
+    \includegraphics[width=#1]{img/hcmus-logo.png}%
+  }{%
+    \IfFileExists{Logo_hcmus_flat.png}{%
+      \includegraphics[width=#1]{Logo_hcmus_flat.png}%
+    }{%
+      \IfFileExists{Logo_hcmus.png}{%
+        \includegraphics[width=#1]{Logo_hcmus.png}%
+      }{%
+        \fbox{\parbox[c][#1][c]{#1}{\centering\small LOGO}}%
+      }%
+    }%
+  }%
+}
+
+% --- Màu sắc và kiểu cột ---
+\definecolor{primary}{RGB}{0,51,140}
+\definecolor{soft}{RGB}{232,238,250}
+\definecolor{accent}{RGB}{196,30,58}
+\definecolor{graybox}{RGB}{245,245,245}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\makeatletter
+\newcommand{\compacttableofcontents}{%
+  \begingroup
+  \small
+  \setlength{\parskip}{0pt}%
+  \renewcommand*\l@chapter[2]{%
+    \ifnum \c@tocdepth >\m@ne
+      \addpenalty{-\@highpenalty}%
+      \vskip 0.25em \@plus\p@
+      \setlength\@tempdima{1.6em}%
+      \begingroup
+        \parindent \z@ \rightskip \@pnumwidth
+        \parfillskip -\@pnumwidth
+        \leavevmode \bfseries
+        \advance\leftskip\@tempdima
+        \hskip -\leftskip
+        ##1\nobreak\hfil\nobreak\hb@xt@\@pnumwidth{\hss ##2}\par
+      \endgroup
+    \fi}%
+  \tableofcontents
+  \endgroup}
+\makeatother
+
+\titleformat{\chapter}[hang]
+  {\normalfont\huge\bfseries\color{primary}\raggedright}
+  {\thechapter.}{12pt}{}
+\titlespacing*{\chapter}{0pt}{0pt}{16pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\itshape \CourseName}
+\rhead{\small\itshape \ReportTitle}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newcommand{\keyidea}[1]{%
+  \par\vspace{4pt}\noindent
+  \colorbox{soft}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small #1}}%
+  \par\vspace{4pt}}
+
+\theoremstyle{definition}
+\newtheorem{dinhnghia}{Định nghĩa}[chapter]
+\newtheorem{vidu}{Ví dụ}[chapter]
+\newtheorem{nhanxet}{Nhận xét}[chapter]
+\theoremstyle{plain}
+\newtheorem{dinhly}{Định lý}[chapter]
+\newtheorem{menhde}{Mệnh đề}[chapter]
+\newtheorem{bode}{Bổ đề}[chapter]
+\newtheorem{hequa}{Hệ quả}[chapter]
+\renewcommand{\proofname}{Chứng minh}
+
+\newcommand{\code}[1]{\texttt{#1}}
+
+\lstset{basicstyle=\footnotesize\ttfamily,breaklines=true,
+        frame=single,rulecolor=\color{primary!40},
+        backgroundcolor=\color{graybox},
+        keywordstyle=\color{primary},commentstyle=\color{accent},
+        columns=fullflexible,keepspaces=true,showstringspaces=false}
+
+\begin{document}
+\hypersetup{pageanchor=false}
+
+% =========================== TRANG BÌA ============================
+\begin{titlepage}
+\centering
+\vspace*{0.4cm}
+{\large\UniversityName\par}
+\vspace{0.2cm}
+{\large\bfseries\SchoolName\par}
+\vspace{0.8cm}
+\reportlogo{3.6cm}
+\vspace{1.0cm}
+\rule{\linewidth}{0.6pt}\\[0.5cm]
+{\Huge\bfseries\color{primary}\ReportTitle\par}
+\vspace{0.5cm}
+\rule{\linewidth}{0.6pt}\\[0.7cm]
+{\large\itshape Báo cáo môn học\par}
+\vspace{1.2cm}
+{\large Môn học: \textbf{\CourseName}\par}
+\vspace{1.4cm}
+\begin{flushleft}
+\hspace{2.2cm}\begin{tabular}{@{}ll@{}}
+\textit{Sinh viên thực hiện:} & \StudentName\\[0.35cm]
+\textit{Mã số sinh viên:} & \StudentID\\[0.35cm]
+\textit{Giảng viên hướng dẫn:} & \SupervisorName\\
+\end{tabular}
+\end{flushleft}
+\vfill
+{\large TP. Hồ Chí Minh, năm 2026\par}
+\end{titlepage}
+\hypersetup{pageanchor=true}
+\pagenumbering{roman}
+
+% ============================ TÓM TẮT =============================
+\clearpage
+\thispagestyle{plain}
+\begin{center}
+{\large\bfseries\color{primary} Tóm tắt}
+\end{center}
+\vspace{0.5cm}
+\noindent
+[Viết tóm tắt ngắn gọn về bối cảnh, mục tiêu, phương pháp, kết quả chính và kết luận.]
+
+\vspace{0.4cm}
+\noindent\textbf{Từ khóa:} [từ khóa 1], [từ khóa 2], [từ khóa 3].
+
+\compacttableofcontents
+\listoffigures
+\listoftables
+\ifdefined\listofalgorithms\listofalgorithms\fi
+\clearpage
+\pagenumbering{arabic}
+
+% =====================================================================
+\chapter{Mở đầu}\label{ch:intro}
+% =====================================================================
+\section{Bối cảnh và lý do chọn đề tài}
+
+Té ngã là một trong những nguyên nhân hàng đầu gây thương tích và tử vong ngoài ý muốn trên thế giới, và người cao tuổi là nhóm chịu rủi ro lớn nhất~\cite{refwho}. Hậu quả của một cú ngã không chỉ phụ thuộc vào va chạm ban đầu mà còn vào khoảng thời gian người ngã nằm lại mà chưa được hỗ trợ. Vì vậy, một hệ thống phát hiện té ngã chỉ có giá trị thực tế khi nhận ra sự cố đủ nhanh và đủ tin cậy để người chăm sóc kịp phản ứng.
+
+Các giải pháp hiện có thường thuộc hai nhóm. Nhóm thứ nhất dùng cảm biến đeo (gia tốc kế, con quay hồi chuyển), đòi hỏi người dùng phải luôn mang theo thiết bị. Nhóm thứ hai dùng camera kết hợp học sâu; cách này không xâm lấn nhưng thường chạy trên máy chủ hoặc đám mây, kéo theo độ trễ, tốn băng thông và lo ngại về quyền riêng tư khi truyền hình ảnh liên tục. Đề tài này đi theo hướng thứ hai nhưng xử lý ngay trên thiết bị biên (\textit{edge device}), chỉ gửi lên máy chủ những thông tin cần thiết như số đo, cảnh báo và ảnh bằng chứng khi có sự cố.
+
+Bài toán này mang đầy đủ đặc trưng của một hệ thống AIoT: dữ liệu cảm biến (camera) thu nhận liên tục, thuật toán AI phải chạy trong giới hạn tài nguyên của thiết bị biên, kết quả phải được truyền, lưu trữ và hiển thị theo thời gian thực. Đó là lý do nhóm chọn đề tài làm cơ sở để vận dụng đồng thời kiến thức về mô hình học sâu, tối ưu hóa mô hình và hạ tầng truyền thông.
+
+\keyidea{\textbf{Ý tưởng chính.} Chạy toàn bộ suy luận AI ngay tại thiết bị biên bằng chuỗi nhiều tầng đủ nhẹ cho CPU; chỉ truyền lên máy chủ trung tâm những thông tin tối thiểu khi cần.}
+
+\subsection{Các thách thức kỹ thuật}
+\begin{itemize}
+  \item \textbf{Báo động giả:} nhiều hành vi thường ngày (ngồi xuống ghế, ngồi xổm, cúi nhặt đồ, nằm nghỉ có chủ đích) có tư thế hoặc chuyển động gần giống té ngã, nên cần phân biệt quá trình ngã \emph{động} với việc nằm \emph{tĩnh}, đồng thời lọc nhiễu theo thời gian.
+  \item \textbf{Dữ liệu té ngã khan hiếm:} té ngã là sự kiện hiếm và khó thu thập; các bộ dữ liệu công khai như UR Fall~\cite{refurfd} và Le2i~\cite{reflei} có quy mô nhỏ và phần lớn là té ngã diễn lại.
+  \item \textbf{Ràng buộc tài nguyên:} mô hình ước lượng tư thế là thành phần nặng nhất; cần nén mà không làm sai lệch khung xương, vì sai số khớp xương lan truyền sang tầng phát hiện té ngã.
+  \item \textbf{Nhiều người và che khuất:} cần gán định danh ổn định cho từng người qua các khung hình để cửa sổ thời gian của mỗi người không bị lẫn.
+  \item \textbf{Quyền riêng tư:} hạn chế truyền hình ảnh thô, ưu tiên xử lý tại biên.
+\end{itemize}
+
+\section{Mục tiêu và câu hỏi nghiên cứu}
+
+\textbf{Mục tiêu tổng quát.} Xây dựng một hệ thống AIoT hoàn chỉnh, từ thu nhận dữ liệu đến giao diện vận hành, để phát hiện té ngã đa người theo thời gian thực ngay trên thiết bị biên chỉ dùng CPU.
+
+\textbf{Mục tiêu cụ thể:}
+\begin{enumerate}
+  \item Thiết kế chuỗi suy luận nhiều tầng đủ nhẹ để chạy trên CPU hạn chế tài nguyên.
+  \item Huấn luyện mô hình phân loại chuỗi khung xương phát hiện té ngã với độ chính xác cao và ít báo động giả.
+  \item Tối ưu hóa mô hình (cắt tỉa và lượng tử hóa INT8) triển khai bằng ONNX Runtime mà vẫn giữ chất lượng phát hiện.
+  \item Xây dựng hạ tầng truyền, lưu trữ và giám sát dữ liệu thời gian thực cùng giao diện vận hành cho người trực.
+\end{enumerate}
+
+\textbf{Câu hỏi nghiên cứu:}
+\begin{enumerate}[label=\textbf{RQ\arabic*.}, leftmargin=*, labelsep=0.6em]
+  \item Chuỗi suy luận nhiều tầng có đáp ứng được ngân sách thời gian $100\text{ ms}$ mỗi khung hình (chu kỳ $10\text{ Hz}$) trên CPU hai nhân và $2\text{ GB}$ RAM hay không?
+  \item Cắt tỉa và lượng tử hóa INT8 làm thay đổi chất lượng của từng mô hình đến mức nào?
+  \item Hệ số tư thế và bộ lọc chống nhiễu theo thời gian có giảm được báo động giả mà không làm bỏ sót ca té ngã thật hay không?
+  \item Hạ tầng nào đủ để truyền, lưu trữ và giám sát sự kiện theo thời gian thực mà vẫn tách biệt khỏi thiết bị biên?
+\end{enumerate}
+
+\section{Phạm vi và đối tượng}
+
+\textbf{Đối tượng:} người trong nhà, có thể có nhiều người cùng lúc trong khung hình, quan sát bằng một camera cố định.
+
+\textbf{Đầu vào và đầu ra.} Đầu vào là luồng video $640\times480$ từ camera hoặc video ghi sẵn. Đầu ra gồm (i) trạng thái \textit{bình thường} hoặc \textit{té ngã} cho từng người, (ii) cảnh báo tức thì kèm ảnh hiện trường, (iii) lịch sử sự cố để người trực xác nhận và phân loại.
+
+\begin{table}[htbp]
+\centering
+\caption{Các ràng buộc kỹ thuật của hệ thống.}
+\label{tab:constraints}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}L{4.2cm}Y@{}}
+\toprule
+\textbf{Ràng buộc} & \textbf{Nội dung} \\
+\midrule
+Thời gian thực & Chu kỳ lấy mẫu $10\text{ Hz}$, tức ngân sách $100\text{ ms}$ mỗi khung hình \\
+Phần cứng biên & CPU $2$ nhân, $2\text{ GB}$ RAM, không có GPU \\
+Đa đối tượng & Mỗi người có định danh, bộ đệm $30$ khung ($\sim 3{,}0\text{ giây}$) và trạng thái riêng \\
+Độ tin cậy & Hạn chế báo động giả nhưng không bỏ sót té ngã thật \\
+Vận hành liên tục & Lưu sự cố, tự kết nối lại khi mất mạng, cho phép giám sát từ xa \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Giả định.} Camera cố định, thấy được phần lớn cơ thể người, điều kiện ánh sáng bình thường trong nhà.
+
+\textbf{Ngoài phạm vi.} Triển khai y tế thực tế và kiểm chứng lâm sàng; hệ thống nhiều camera và nhận dạng lại người giữa các phòng; tích hợp cảm biến đeo. Các nội dung này được đề cập ở hướng phát triển (Chương~\ref{ch:conclusion}).
+
+\section{Phương pháp thực hiện}
+
+Nhóm tiếp cận bài toán theo ba hướng bổ trợ nhau: chuỗi suy luận AI nhiều tầng tại thiết bị biên, tối ưu hóa mô hình để chạy trên CPU, và hạ tầng AIoT tách biệt phục vụ truyền, lưu trữ và hiển thị.
+
+\textbf{Chuỗi suy luận AI ba tầng} (Hình~\ref{fig:overview_pipeline}). Mỗi khung hình đi qua cổng kiểm tra hiện diện người (Stage~0), ước lượng tư thế và theo dõi nhiều người bằng YOLOv8n-pose~\cite{refyolo} kết hợp ByteTrack~\cite{refbytetrack} (Stage~1), rồi mạng CNN 1D phân loại té ngã theo chuỗi $30$ khung xương cho từng người (Stage~2). Điểm số của Stage~2 được hiệu chỉnh theo tư thế và lọc nhiễu bằng quy tắc \textbf{3 trên 5} lần vượt ngưỡng. Chi tiết được trình bày ở Mục~\ref{sec:pipeline_overview}.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[node distance=0.7cm,
+  box/.style={draw=primary,fill=soft,rounded corners=3pt,align=center,minimum width=2.6cm,minimum height=1.2cm,font=\small},
+  arr/.style={-{Latex[length=2mm]},thick,primary}]
+  \node[box] (cam) {Camera /\\video};
+  \node[box,right=of cam] (s0) {Stage 0\\Human classification};
+  \node[box,right=of s0] (s1) {Stage 1\\Pose + Tracking};
+  \node[box,right=of s1] (s2) {Stage 2\\Anomaly Detection};
+  \node[box,right=of s2] (out) {Cảnh báo /\\Dashboard};
+  \draw[arr] (cam)--(s0); \draw[arr] (s0)--(s1); \draw[arr] (s1)--(s2); \draw[arr] (s2)--(out);
+  \draw[arr,dashed,accent] (s0) |- ++(0,-1.1) -| node[pos=0.25,below,font=\scriptsize,text=accent]{phòng trống: thoát sớm} (out);
+\end{tikzpicture}}
+\caption{Tổng quan chuỗi suy luận AI ba tầng trên thiết bị biên.}
+\label{fig:overview_pipeline}
+\end{figure}
+
+\textbf{Tối ưu hóa mô hình.} Các mô hình được cắt tỉa và lượng tử hóa sang ONNX INT8, chạy bằng ONNX Runtime trên CPU. Hiệu quả được đo bằng dung lượng, độ trễ và các chỉ số chất lượng trước và sau tối ưu (Chương~\ref{ch:implementation}).
+
+\textbf{Kiến trúc hệ thống tách biệt bốn tầng.} Bảng~\ref{tab:layers} liệt kê các tầng và công nghệ sử dụng.
+
+\begin{table}[htbp]
+\centering
+\caption{Kiến trúc bốn tầng của hệ thống.}
+\label{tab:layers}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}L{3.6cm}Y@{}}
+\toprule
+\textbf{Tầng} & \textbf{Nhiệm vụ và công nghệ} \\
+\midrule
+Tầng 1 -- Thiết bị biên & Đọc camera, suy luận AI ba giai đoạn (ONNX INT8), kích hoạt còi báo động tại chỗ \\
+Tầng 2 -- Truyền tải & Apache Kafka (các topic \code{telemetry}, \code{alerts}, \code{commands}) và WebSocket Relay Hub \\
+Tầng 3 -- Máy chủ trung tâm & FastAPI, PostgreSQL 16 lưu lịch sử sự cố, kho đối tượng tương thích S3 lưu ảnh bằng chứng \\
+Tầng 4 -- Quan sát \& hiển thị & Dashboard Next.js, giám sát số liệu bằng Prometheus và Grafana \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Đánh giá.} Mô hình phát hiện té ngã được đánh giá trên dữ liệu Le2i~\cite{reflei} và UR Fall~\cite{refurfd}, gồm tập kiểm thử chuẩn và tập có mẫu khó (cúi người, ngồi xổm, tự nằm xuống). Hiệu năng toàn chuỗi được đo trên CPU theo hai chế độ: phòng trống và có người.
+
+\section{Cấu trúc báo cáo}
+
+Báo cáo gồm sáu chương. Chương~\ref{ch:intro} giới thiệu bối cảnh, mục tiêu, phạm vi và phương pháp. Chương~\ref{ch:background} trình bày cơ sở lý thuyết và các nghiên cứu liên quan. Chương~\ref{ch:method} mô tả yêu cầu, phương pháp đề xuất và thiết kế hệ thống. Chương~\ref{ch:implementation} trình bày việc xây dựng và tối ưu hóa các mô hình AI. Chương~\ref{ch:results} trình bày kết quả và đánh giá. Chương~\ref{ch:conclusion} đưa ra kết luận, hạn chế và hướng phát triển.
+
+% =====================================================================
+\chapter{Cơ sở lý thuyết và nghiên cứu liên quan}\label{ch:background}
+% =====================================================================
+
+Chương này trình bày nền tảng lý thuyết cho toàn bộ hệ thống. Mục~\ref{sec:bg_concepts} định nghĩa các khái niệm cốt lõi: té ngã, AIoT và điện toán biên, ước lượng tư thế, theo dõi đa đối tượng và các chỉ số đánh giá. Mục~\ref{sec:bg_theory} trình bày cơ sở lý thuyết của từng thành phần trong chuỗi suy luận ba tầng (mạng tích chập tách được theo chiều sâu, YOLOv8-Pose, ByteTrack, chuẩn hóa khung xương, mạng tích chập 1D theo thời gian) cùng các kỹ thuật nén mô hình (chưng cất tri thức, cắt tỉa, lượng tử hóa INT8) và hạ tầng truyền dữ liệu. Mục~\ref{sec:bg_related} tổng hợp, so sánh các công trình liên quan và xác định vị trí của đề tài.
+
+% ---------------------------------------------------------------------
+\section{Các khái niệm nền tảng}\label{sec:bg_concepts}
+% ---------------------------------------------------------------------
+
+\subsection{Té ngã và bài toán phát hiện té ngã}
+
+\begin{dinhnghia}[Té ngã]
+Theo Tổ chức Y tế Thế giới, té ngã là sự kiện một người vô tình ngã xuống và nằm lại trên mặt đất, sàn nhà hoặc một bề mặt thấp hơn~\cite{refwho}.
+\end{dinhnghia}
+
+Về mặt động học, một cú ngã thường được chia thành bốn pha~\cite{refmubashir,refigual} (Hình~\ref{fig:fall_phases}):
+\begin{enumerate}
+  \item \textbf{Pha trước ngã (\textit{pre-fall}):} các hoạt động sinh hoạt thường ngày như đứng, đi lại, ngồi.
+  \item \textbf{Pha mất thăng bằng và rơi (\textit{critical phase}):} kéo dài khoảng $300$--$500\text{ ms}$; trọng tâm cơ thể hạ xuống nhanh, trục thân chuyển từ phương thẳng đứng sang phương ngang.
+  \item \textbf{Pha sau ngã (\textit{post-fall}):} người ngã nằm gần như bất động trên sàn.
+  \item \textbf{Pha hồi phục (\textit{recovery}):} người ngã tự đứng dậy hoặc được hỗ trợ.
+\end{enumerate}
+
+Điều này dẫn tới hai hệ quả quan trọng cho thiết kế. Thứ nhất, \emph{một khung hình đơn lẻ là không đủ}: tư thế nằm trên sàn ở pha sau ngã trông giống hệt việc chủ động nằm nghỉ, còn tư thế cúi gập trông giống pha rơi. Cần quan sát \emph{quá trình} chuyển từ pha~1 sang pha~3 trong một khoảng thời gian; hệ thống chọn cửa sổ $3{,}0\text{ giây}$ để bao trọn cả pha rơi lẫn đầu pha sau ngã. Thứ hai, các hành vi \emph{khó phân biệt} (\textit{hard negatives}) như ngồi phịch xuống ghế, ngồi xổm, cúi nhặt đồ, tự nằm xuống giường là nguồn báo động giả chủ yếu và phải được xử lý riêng.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.15cm,y=1cm,font=\small]
+  % vùng các pha
+  \fill[soft] (0,0) rectangle (4,3.2);
+  \fill[accent!15] (4,0) rectangle (4.5,3.2);
+  \fill[primary!12] (4.5,0) rectangle (8,3.2);
+  \fill[gray!12] (8,0) rectangle (10,3.2);
+  \node[align=center] at (2,2.85) {Pha 1\\[-1pt]\scriptsize trước ngã};
+  \node[align=center,text=accent] at (4.25,3.55) {\scriptsize Pha 2: rơi};
+  \node[align=center,text=accent] at (4.25,3.2) {\scriptsize $\sim$0,3--0,5 s};
+  \node[align=center] at (6.25,2.85) {Pha 3\\[-1pt]\scriptsize sau ngã (nằm)};
+  \node[align=center] at (9,2.85) {Pha 4\\[-1pt]\scriptsize hồi phục};
+  % trục
+  \draw[-{Latex[length=2mm]}] (0,0) -- (10.3,0) node[right] {$t$};
+  \draw[-{Latex[length=2mm]}] (0,0) -- (0,3.4) node[above,align=center] {\scriptsize độ cao tâm vai};
+  % đường cong
+  \draw[very thick,primary] plot[smooth,tension=0.5] coordinates
+    {(0,2.1) (1,2.15) (2,2.05) (3,2.12) (3.9,2.08) (4.2,1.4) (4.5,0.45) (5.5,0.4) (7,0.42) (8,0.45) (8.8,1.2) (9.5,2.0) (10,2.1)};
+  % cửa sổ 3 s
+  \draw[|<->|,thick,accent] (2.5,-0.3) -- (6.0,-0.3)
+     node[midway,below=3pt,text=accent,align=center] {\scriptsize cửa sổ $T=30$ khung ($3{,}0$ s) phải bao trọn pha rơi};
+\end{tikzpicture}
+\caption{Bốn pha của một cú ngã theo độ cao tâm vai. Một khung hình đơn lẻ ở Pha~3 không phân biệt được với việc chủ động nằm nghỉ; cần quan sát cả quá trình chuyển từ Pha~1 sang Pha~3.}
+\label{fig:fall_phases}
+\end{figure}
+
+
+\begin{dinhnghia}[Bài toán phát hiện té ngã dựa trên video]
+Cho chuỗi khung hình $\{I_t\}_{t \ge 1}$ từ một camera cố định. Với mỗi người $j$ xuất hiện trong cảnh, cần xác định tại mỗi thời điểm $t$ nhãn $y_t^{(j)} \in \{0 = \textit{Normal},\, 1 = \textit{Fall}\}$, sao cho cảnh báo được phát ra trong thời gian ngắn sau khi cú ngã xảy ra, đồng thời số báo động giả trên các hoạt động sinh hoạt bình thường (ADL -- \textit{Activities of Daily Living}) là nhỏ nhất.
+\end{dinhnghia}
+
+\subsection{AIoT và điện toán biên}
+
+\textbf{IoT} (\textit{Internet of Things}) là mạng lưới các thiết bị vật lý có gắn cảm biến, khả năng xử lý và kết nối mạng để thu thập và trao đổi dữ liệu. \textbf{AIoT} (\textit{Artificial Intelligence of Things}) là sự kết hợp giữa IoT và trí tuệ nhân tạo: dữ liệu cảm biến không chỉ được truyền đi mà còn được phân tích bằng mô hình học máy để đưa ra quyết định.
+
+\textbf{Điện toán biên} (\textit{Edge Computing}) là mô hình đưa việc tính toán đến gần nguồn sinh dữ liệu, thay vì gửi toàn bộ dữ liệu thô về trung tâm dữ liệu hay đám mây~\cite{refshi}. Khi mô hình AI được chạy ngay trên thiết bị biên (\textit{Edge AI}), hệ thống có ba lợi ích phù hợp trực tiếp với bài toán phát hiện té ngã:
+\begin{itemize}
+  \item \textbf{Độ trễ thấp:} quyết định được đưa ra cục bộ, không phụ thuộc vào thời gian khứ hồi mạng; còi báo động tại chỗ vẫn hoạt động khi mất kết nối.
+  \item \textbf{Tiết kiệm băng thông:} chỉ gửi số liệu (\textit{telemetry}), cảnh báo và ảnh bằng chứng khi có sự cố thay vì truyền video liên tục.
+  \item \textbf{Bảo vệ quyền riêng tư:} hình ảnh thô trong nhà riêng không cần rời khỏi thiết bị.
+\end{itemize}
+
+Cái giá phải trả là \textbf{ràng buộc tài nguyên}: thiết bị biên thường chỉ có CPU vài nhân, bộ nhớ vài GB và không có GPU. Trong đề tài, thiết bị biên được giả lập bằng container Docker giới hạn $2$ nhân CPU và $2\text{ GB}$ RAM (Bảng~\ref{tab:constraints}). Với chu kỳ lấy mẫu $f = 10\text{ Hz}$, ngân sách thời gian cho toàn bộ chuỗi suy luận trên một khung hình là
+\begin{equation}
+  T_{\text{budget}} = \frac{1}{f} = 100\text{ ms}, \qquad
+  \sum_{k} T_{\text{stage }k} \;\ll\; T_{\text{budget}},
+  \label{eq:budget}
+\end{equation}
+trong đó phần thời gian còn lại phải đủ cho đọc camera, mã hóa JPEG, gửi Kafka và WebSocket. Đây là động lực chính cho các kỹ thuật nén mô hình ở Mục~\ref{sec:bg_compression}.
+
+\subsection{Ước lượng tư thế người và biểu diễn khung xương}
+
+\textbf{Ước lượng tư thế người 2D} (\textit{2D Human Pose Estimation}) là bài toán xác định vị trí các khớp xương (\textit{keypoints}) của người trong ảnh. Đề tài sử dụng chuẩn \textbf{COCO Keypoints}~\cite{refcoco} gồm $K = 17$ khớp, đánh chỉ số $0$--$16$ như Bảng~\ref{tab:coco_kpts}.
+
+\begin{table}[htbp]
+\centering
+\caption{Danh sách 17 khớp xương theo chuẩn COCO Keypoints.}
+\label{tab:coco_kpts}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{clcl}
+\toprule
+\textbf{Chỉ số} & \textbf{Khớp} & \textbf{Chỉ số} & \textbf{Khớp} \\
+\midrule
+0 & Mũi (\textit{nose}) & 9, 10 & Cổ tay trái, phải \\
+1, 2 & Mắt trái, phải & 11, 12 & Hông trái, phải \\
+3, 4 & Tai trái, phải & 13, 14 & Đầu gối trái, phải \\
+5, 6 & Vai trái, phải & 15, 16 & Cổ chân trái, phải \\
+7, 8 & Khuỷu tay trái, phải & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Với người thứ $i$ trong khung hình, đầu ra của mô hình là tập
+\begin{equation}
+  \mathcal{K}_i = \{(x_{i,k},\, y_{i,k},\, c_{i,k})\}_{k=0}^{16},
+\end{equation}
+với $(x_{i,k}, y_{i,k})$ là tọa độ điểm ảnh và $c_{i,k} \in [0,1]$ là độ tin cậy (khả năng khớp nhìn thấy được). Có hai cách tiếp cận chính: \textbf{từ trên xuống} (\textit{top-down}) phát hiện người trước rồi ước lượng khớp trong từng hộp bao, cho độ chính xác cao nhưng chi phí tăng tuyến tính theo số người (ví dụ ViTPose~\cite{refvitpose}); và \textbf{từ dưới lên} (\textit{bottom-up}) phát hiện mọi khớp trong ảnh rồi ghép thành từng người (ví dụ OpenPose~\cite{refopenpose}). YOLO-Pose~\cite{refyolopose} và YOLOv8-Pose~\cite{refyolo} thuộc nhóm \textbf{một giai đoạn} (\textit{single-stage}), dự đoán đồng thời hộp bao và $17$ khớp trong một lần lan truyền, nên chi phí gần như không phụ thuộc số người -- rất phù hợp cho bài toán đa người trên CPU.
+
+\textbf{Ưu điểm của biểu diễn khung xương.} So với ảnh RGB, chuỗi khung xương có số chiều rất nhỏ ($17 \times 2 = 34$ giá trị mỗi khung so với $640 \times 480 \times 3$ điểm ảnh), bất biến tương đối với màu sắc, quần áo, ánh sáng và nền, đồng thời không chứa thông tin nhận dạng khuôn mặt. Nhờ vậy mô hình phân loại ở tầng sau có thể rất nhỏ (cỡ vài chục nghìn tham số) mà vẫn khái quát tốt.
+
+\subsection{Theo dõi đa đối tượng}
+
+\begin{dinhnghia}[Theo dõi đa đối tượng]
+Theo dõi đa đối tượng (MOT -- \textit{Multi-Object Tracking}) là bài toán gán cho mỗi đối tượng một định danh (\textit{track ID}) duy nhất và duy trì định danh đó qua các khung hình liên tiếp.
+\end{dinhnghia}
+
+Theo mô hình \textit{tracking-by-detection}~\cite{refsort}, ở mỗi khung hình bộ phát hiện cho ra tập phát hiện $\mathcal{D}_t$, còn bộ theo dõi giữ tập quỹ đạo $\mathcal{T}_{t-1}$. Bài toán được đưa về \textbf{ghép cặp} $\mathcal{T}_{t-1} \leftrightarrow \mathcal{D}_t$ dựa trên ma trận chi phí. Trong bài toán phát hiện té ngã, MOT có vai trò then chốt: cửa sổ $30$ khung xương phải thuộc về \emph{cùng một người}; nếu định danh bị hoán đổi giữa hai người, chuỗi đầu vào của Stage~2 bị trộn và có thể sinh ra chuyển động ``ảo'' giống té ngã.
+
+\subsection{Phát hiện bất thường và phân loại có giám sát}
+
+Có hai cách mô hình hóa bài toán ở tầng thời gian:
+\begin{itemize}
+  \item \textbf{Phát hiện bất thường không giám sát} (\textit{Anomaly Detection}): chỉ học phân phối của chuyển động bình thường; mẫu nào lệch xa phân phối này (ví dụ sai số tái tạo lớn) được coi là bất thường~\cite{refsakurada}. Ưu điểm là không cần nhiều dữ liệu té ngã; nhược điểm là mọi chuyển động ``lạ'' (vẫy tay, nằm xuống có chủ đích) đều có thể bị báo động.
+  \item \textbf{Phân loại nhị phân có giám sát}: học trực tiếp ranh giới giữa \textit{Normal} và \textit{Fall} từ dữ liệu có nhãn. Cách này tận dụng được các mẫu khó đã gán nhãn, nên kiểm soát báo động giả tốt hơn.
+\end{itemize}
+Hệ thống hỗ trợ cả hai nhánh (AutoEncoder đã nén và bộ phân loại 1D-CNN) và có thể hoán đổi nóng; nhánh mặc định là bộ phân loại có giám sát.
+
+\subsection{Các chỉ số đánh giá}\label{sec:bg_metrics}
+
+\paragraph{Phân loại nhị phân.} Gọi $TP, FP, TN, FN$ lần lượt là số mẫu dương thật, dương giả, âm thật và âm giả (lớp dương là \textit{Fall} hoặc \textit{có người}). Các chỉ số được dùng trong báo cáo:
+\begin{gather}
+  \text{Accuracy} = \frac{TP+TN}{TP+TN+FP+FN}, \qquad
+  \text{Precision} = \frac{TP}{TP+FP}, \\[4pt]
+  \text{Recall} = \frac{TP}{TP+FN}, \qquad
+  \text{FPR} = \frac{FP}{FP+TN}, \\[4pt]
+  F_\beta = (1+\beta^2)\,\frac{\text{Precision}\cdot\text{Recall}}{\beta^2\,\text{Precision} + \text{Recall}}.
+  \label{eq:fbeta}
+\end{gather}
+$F_1$ ($\beta = 1$) là trung bình điều hòa của Precision và Recall. Với $\beta = 0{,}5$, Precision được coi trọng hơn Recall; đây là tiêu chí chọn ngưỡng $\tau_{\text{fall}}$ của Stage~2 nhằm giảm báo động giả. Ngược lại, Recall cao là yêu cầu bắt buộc với Stage~0, vì bỏ sót người ở Stage~0 đồng nghĩa với bỏ sót toàn bộ cú ngã ở các tầng sau.
+
+\paragraph{Ước lượng tư thế.} Độ tương đồng giữa khung xương dự đoán và nhãn được đo bằng \textbf{OKS} (\textit{Object Keypoint Similarity})~\cite{refcoco}:
+\begin{equation}
+  \text{OKS} = \frac{\sum_{k} \exp\!\left(-\dfrac{d_k^2}{2\, s^2 \kappa_k^2}\right) \delta(v_k > 0)}{\sum_k \delta(v_k > 0)},
+  \label{eq:oks}
+\end{equation}
+trong đó $d_k$ là khoảng cách Euclid giữa khớp dự đoán và khớp nhãn, $s^2$ là diện tích đối tượng, $\kappa_k$ là hằng số riêng của từng khớp và $v_k$ là cờ nhìn thấy. OKS đóng vai trò như IoU trong phát hiện đối tượng: \textbf{mAP@50} là độ chính xác trung bình (AP) tại ngưỡng $\text{OKS} \ge 0{,}5$, còn \textbf{mAP@50--95} là trung bình AP trên các ngưỡng $0{,}50, 0{,}55, \dots, 0{,}95$. Với hộp bao, chỉ số tương ứng dùng IoU
+\begin{equation}
+  \text{IoU}(A,B) = \frac{|A \cap B|}{|A \cup B|}.
+  \label{eq:iou}
+\end{equation}
+
+\paragraph{Hiệu năng tính toán.} Ngoài độ chính xác, mô hình trên thiết bị biên được đánh giá bằng số tham số, dung lượng tệp, độ trễ suy luận trung bình (ms/khung hoặc ms/cửa sổ, batch $=1$) và thông lượng $\text{FPS} = 1000 / \text{latency (ms)}$.
+
+% ---------------------------------------------------------------------
+\section{Cơ sở lý thuyết}\label{sec:bg_theory}
+% ---------------------------------------------------------------------
+
+\subsection{Mạng nơ-ron tích chập và tích chập tách được theo chiều sâu}\label{sec:bg_dsconv}
+
+Mạng nơ-ron tích chập (CNN) trích xuất đặc trưng không gian nhờ các bộ lọc trượt có trọng số dùng chung. Với tầng tích chập chuẩn có kernel $D_K \times D_K$, $M$ kênh vào, $N$ kênh ra và bản đồ đặc trưng đầu ra $D_F \times D_F$, chi phí tính toán là
+\begin{equation}
+  C_{\text{std}} = D_K^2 \cdot M \cdot N \cdot D_F^2 .
+\end{equation}
+
+MobileNet~\cite{refmobilenet} tách tầng này thành hai bước: \textbf{tích chập theo chiều sâu} (\textit{depthwise}) áp một bộ lọc $D_K \times D_K$ riêng cho từng kênh, rồi \textbf{tích chập điểm} (\textit{pointwise}, kernel $1 \times 1$) để trộn thông tin giữa các kênh. Chi phí và tỉ lệ giảm là
+\begin{equation}
+  C_{\text{ds}} = D_K^2 \cdot M \cdot D_F^2 + M \cdot N \cdot D_F^2,
+  \qquad
+  \frac{C_{\text{ds}}}{C_{\text{std}}} = \frac{1}{N} + \frac{1}{D_K^2}.
+  \label{eq:dsconv}
+\end{equation}
+Với $D_K = 3$ và $N$ đủ lớn, phép tách giảm khoảng $8$--$9$ lần số phép tính. Đây là nền tảng của mô hình \texttt{PersonPresenceCNN} ở Stage~0 (Mục~\ref{sec:person_gate}): bài toán chỉ là phân loại nhị phân ``có người / phòng trống'' trên ảnh $128\times128$, nên một mạng rất nhỏ ($\sim 28{,}5$ nghìn tham số) là đủ.
+
+\textbf{Cổng lọc và thoát sớm} (\textit{gating / early-exit}). Ý tưởng là đặt một bộ phân loại rẻ trước mô hình đắt. Gọi $\rho$ là tỉ lệ thời gian có người trong cảnh; độ trễ kỳ vọng mỗi khung là
+\begin{equation}
+  \mathbb{E}[T] = T_0 + \rho\,(T_1 + T_2),
+  \label{eq:gate}
+\end{equation}
+với $T_0, T_1, T_2$ là độ trễ của từng Stage. Khi $\rho$ nhỏ (phòng trống phần lớn thời gian) và $T_0 \ll T_1$, chi phí trung bình giảm gần tỉ lệ với $\rho$. Để tránh cổng đóng sai khi người bị nhòe chuyển động hoặc đang nằm trên sàn, hệ thống áp dụng \textbf{trễ từ} (\textit{hysteresis}): cổng được giữ mở thêm một khoảng $\Delta t_{\text{grace}}$ sau lần cuối thấy người, hoặc khi vẫn còn quỹ đạo đang hoạt động.
+
+\subsection{YOLOv8-Pose: ước lượng tư thế một giai đoạn}\label{sec:bg_yolo}
+
+Họ YOLO (\textit{You Only Look Once})~\cite{refyolov1} đưa bài toán phát hiện đối tượng về một phép hồi quy duy nhất trên toàn ảnh. YOLOv8~\cite{refyolo} gồm ba phần:
+\begin{itemize}
+  \item \textbf{Backbone} CSPDarknet với các khối C2f trích xuất đặc trưng đa tỉ lệ.
+  \item \textbf{Neck} PAN-FPN kết hợp đặc trưng ở ba tỉ lệ (stride $8, 16, 32$) để phát hiện cả người ở gần lẫn ở xa.
+  \item \textbf{Head} tách rời (\textit{decoupled}), \textbf{không dùng anchor} (\textit{anchor-free}): tại mỗi ô lưới dự đoán trực tiếp điểm số lớp và khoảng cách đến bốn cạnh hộp bao. Phiên bản Pose bổ sung một nhánh dự đoán $17 \times 3$ giá trị $(x, y, c)$ cho các khớp.
+\end{itemize}
+
+Hàm mất mát tổng hợp gồm mất mát phân loại (BCE), mất mát hộp bao (CIoU kết hợp Distribution Focal Loss) và mất mát khớp xương dựa trên OKS~\cite{refyolopose}:
+\begin{equation}
+  \mathcal{L} = \lambda_{\text{cls}}\mathcal{L}_{\text{cls}} + \lambda_{\text{box}}\mathcal{L}_{\text{CIoU}} + \lambda_{\text{dfl}}\mathcal{L}_{\text{DFL}} + \lambda_{\text{pose}}\big(1 - \text{OKS}\big) + \lambda_{\text{kobj}}\mathcal{L}_{\text{kobj}},
+\end{equation}
+trong đó $\mathcal{L}_{\text{kobj}}$ là BCE cho độ tin cậy từng khớp. Việc tối ưu trực tiếp OKS (thay vì khoảng cách L1) giúp mô hình bám sát chỉ số đánh giá mAP. Sau suy luận, các hộp trùng lặp được loại bằng \textbf{Non-Maximum Suppression} (NMS) dựa trên IoU~\eqref{eq:iou}.
+
+Đề tài dùng biến thể nhỏ nhất \textbf{YOLOv8n-Pose} ($\sim 3{,}3$ triệu tham số) ở đầu vào $320 \times 320$. Vì số phép tính của CNN tỉ lệ với diện tích ảnh, giảm từ $640$ xuống $320$ giảm khoảng $4$ lần FLOPs, đổi lại độ chính xác giảm nhẹ với người ở xa -- chấp nhận được khi camera trong nhà quan sát người ở khoảng cách gần.
+
+\subsection{Ghép cặp Hungarian và thuật toán ByteTrack}\label{sec:bg_bytetrack}
+
+\paragraph{Bài toán gán.} Cho ma trận chi phí $\mathbf{C} \in \mathbb{R}^{m \times n}$ giữa $m$ quỹ đạo và $n$ phát hiện, cần tìm ma trận gán nhị phân $\mathbf{A}$ sao cho
+\begin{equation}
+  \min_{\mathbf{A}} \sum_{i=1}^{m}\sum_{j=1}^{n} C_{ij} A_{ij}
+  \quad \text{s.t.} \quad \sum_j A_{ij} \le 1,\;\; \sum_i A_{ij} \le 1,\;\; A_{ij} \in \{0,1\}.
+\end{equation}
+\textbf{Thuật toán Hungarian}~\cite{refkuhn} giải chính xác bài toán này với độ phức tạp $\mathcal{O}(n^3)$; với vài người trong phòng, chi phí là không đáng kể.
+
+\paragraph{SORT và ByteTrack.} SORT~\cite{refsort} dùng bộ lọc Kalman~\cite{refkalman} với mô hình vận tốc không đổi để dự đoán vị trí hộp bao ở khung kế tiếp, rồi ghép với phát hiện mới bằng Hungarian trên chi phí $1 - \text{IoU}$. ByteTrack~\cite{refbytetrack} cải tiến điểm yếu của SORT là bỏ qua các phát hiện có điểm tin cậy thấp -- vốn thường là người bị che khuất hoặc nhòe chuyển động. ByteTrack chia phát hiện thành hai nhóm theo hai ngưỡng $\tau_{\text{high}} > \tau_{\text{low}}$ và ghép hai vòng (Hình~\ref{fig:bytetrack}):
+\begin{enumerate}
+  \item \textbf{Vòng 1:} ghép các quỹ đạo với phát hiện có điểm $\ge \tau_{\text{high}}$.
+  \item \textbf{Vòng 2:} các quỹ đạo còn lại được ghép với phát hiện có điểm trong $[\tau_{\text{low}}, \tau_{\text{high}})$; nhờ vậy giữ được định danh khi người đang ngã (tư thế lạ, điểm tin cậy giảm).
+  \item Phát hiện có điểm cao chưa ghép được khởi tạo quỹ đạo mới; quỹ đạo không được cập nhật quá $N_{\text{max\_age}}$ khung bị xóa.
+\end{enumerate}
+
+\paragraph{Chi phí ghép cặp cho khung xương.} Với người, chỉ dùng IoU dễ thất bại khi hai người đứng sát nhau hoặc khi hộp bao đổi hình dạng đột ngột lúc ngã (từ đứng sang nằm). Hệ thống bổ sung thông tin khung xương vào chi phí:
+\begin{equation}
+  C_{ij} = 0{,}30\,\big(1 - \text{IoU}_{ij}\big) + 0{,}40\, \min\!\big(1{,}5,\; \hat d^{\,\text{hip}}_{ij}\big) + 0{,}30\, \min\!\big(1{,}5,\; \hat d^{\,\text{kps}}_{ij}\big),
+  \label{eq:trackcost}
+\end{equation}
+trong đó $\hat d^{\,\text{hip}}_{ij}$ là khoảng cách giữa tâm hông dự đoán của quỹ đạo $i$ và tâm hông của phát hiện $j$, $\hat d^{\,\text{kps}}_{ij}$ là khoảng cách trung bình giữa $17$ khớp, cả hai được chuẩn hóa theo đường chéo hộp bao. Thay cho bộ lọc Kalman đầy đủ, vị trí ở khung kế tiếp được dự đoán bằng mô hình vận tốc không đổi với vận tốc làm trơn theo trung bình trượt hàm mũ (EMA):
+\begin{equation}
+  \mathbf{v}_t = 0{,}6\,\mathbf{v}_{t-1} + 0{,}4\,(\mathbf{p}_t - \mathbf{p}_{t-1}), \qquad
+  \hat{\mathbf{p}}_{t+1} = \mathbf{p}_t + \gamma\, \mathbf{v}_t,
+\end{equation}
+với hệ số tắt dần $\gamma < 1$ khi quỹ đạo bị mất dấu nhiều khung liên tiếp. Đây có thể xem là dạng đơn giản hóa của bộ lọc Kalman với hệ số khuếch đại cố định, đủ chính xác ở $10\text{ Hz}$ và rẻ hơn về tính toán.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\small,
+  box/.style={draw=primary,fill=soft,rounded corners=3pt,align=center,minimum height=1.0cm,text width=3.0cm},
+  dec/.style={draw=accent,fill=accent!8,rounded corners=3pt,align=center,minimum height=1.0cm,text width=3.3cm},
+  arr/.style={-{Latex[length=2mm]},thick,primary},
+  lab/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+  \node[box] (det) at (-3,0) {Phát hiện $\mathcal{D}_t$\\\scriptsize YOLOv8n-Pose};
+  \node[box] (trk) at (3,0) {Quỹ đạo $\mathcal{T}_{t-1}$\\\scriptsize dự đoán vị trí (EMA)};
+  \node[box] (lo)  at (-4.7,-2) {$\mathcal{D}^{\text{low}}$\\\scriptsize điểm $\in [0{,}15;\, 0{,}35)$};
+  \node[box] (hi)  at (-1.3,-2) {$\mathcal{D}^{\text{high}}$\\\scriptsize điểm $\ge 0{,}35$};
+  \node[dec] (r1)  at (3,-2) {\textbf{Vòng 1}: Hungarian\\\scriptsize $\mathcal{T}_{t-1} \leftrightarrow \mathcal{D}^{\text{high}}$, chi phí~\eqref{eq:trackcost}};
+  \node[box] (new) at (7.6,-2) {Tạo quỹ đạo mới};
+  \node[dec] (r2)  at (3,-4.2) {\textbf{Vòng 2}: Hungarian\\\scriptsize quỹ đạo còn lại $\leftrightarrow \mathcal{D}^{\text{low}}$};
+  \node[box] (lost) at (7.6,-4.2) {Quỹ đạo mất dấu\\\scriptsize xóa nếu quá \texttt{max\_age}};
+  \node[box,text width=4.2cm] (out) at (3,-6.3) {Định danh ổn định cho từng người\\\scriptsize $\rightarrow$ bộ đệm 30 khung riêng};
+  \draw[arr] (det.south) -- (lo.north);
+  \draw[arr] (det.south) -- (hi.north);
+  \draw[arr] (hi) -- (r1);
+  \draw[arr] (trk) -- (r1);
+  \draw[arr] (r1) -- node[lab,right=2pt]{quỹ đạo chưa ghép} (r2);
+  \draw[arr] (lo.south) |- (r2.west);
+  \draw[arr,dashed] (r1) -- node[lab,above=2pt]{\shortstack{phát hiện cao\\chưa ghép}} (new);
+  \draw[arr,dashed] (r2) -- node[lab,above=2pt]{chưa ghép} (lost);
+  \draw[arr] (r2) -- (out);
+\end{tikzpicture}}
+\caption{Ghép cặp hai vòng của ByteTrack: phát hiện có điểm thấp (thường là người đang ngã hoặc bị che khuất) vẫn được dùng ở vòng 2 để giữ định danh.}
+\label{fig:bytetrack}
+\end{figure}
+
+
+\subsection{Tiền xử lý và chuẩn hóa chuỗi khung xương}\label{sec:bg_norm}
+
+Tọa độ điểm ảnh thô phụ thuộc vị trí người trong khung hình và khoảng cách tới camera. Để mô hình học \emph{hình dạng và chuyển động} thay vì vị trí tuyệt đối, mỗi khung xương được chuẩn hóa theo hệ quy chiếu gắn với cơ thể:
+\begin{equation}
+  \mathbf{h} = \tfrac{1}{2}(\mathbf{p}_{11} + \mathbf{p}_{12}), \quad
+  \mathbf{s} = \tfrac{1}{2}(\mathbf{p}_{5} + \mathbf{p}_{6}), \quad
+  L = \|\mathbf{s} - \mathbf{h}\|_2, \quad
+  \tilde{\mathbf{p}}_k = \operatorname{clip}\!\left(\frac{\mathbf{p}_k - \mathbf{h}}{L},\, -3,\, 3\right),
+  \label{eq:norm}
+\end{equation}
+trong đó $\mathbf{h}$ là tâm hông (\textit{mid-hip}), $\mathbf{s}$ là tâm vai và $L$ là chiều dài thân (\textit{torso size}, có chặn dưới để tránh chia cho số rất nhỏ). Phép tịnh tiến về tâm hông cho bất biến vị trí, phép chia cho $L$ cho bất biến tỉ lệ, còn phép cắt về $[-3, 3]$ hạn chế ảnh hưởng của các khớp ngoại lai. Các khớp có độ tin cậy thấp (bị che khuất hoặc nằm ngoài khung hình) được nội suy từ các khớp lân cận theo tỉ lệ giải phẫu. Vector đặc trưng mỗi khung là $\mathbf{f}_t = [\tilde x_0, \tilde y_0, \dots, \tilde x_{16}, \tilde y_{16}] \in \mathbb{R}^{34}$.
+
+Lưu ý rằng do chuẩn hóa theo thân, \emph{hướng} của trục thân vẫn được giữ lại: khi người đứng, tâm vai nằm phía trên tâm hông ($\tilde y_{\text{vai}} \approx -1$); khi người nằm, trục thân gần như nằm ngang. Đây chính là tín hiệu hình học quan trọng nhất để nhận diện té ngã (Hình~\ref{fig:skeleton_norm}).
+
+\begin{figure}[htbp]
+\centering
+\def\skelcoords{0/0/3.4, 1/0.15/3.55, 2/-0.15/3.55, 3/0.32/3.45, 4/-0.32/3.45,
+       5/0.62/2.8, 6/-0.62/2.8, 7/0.85/2.05, 8/-0.85/2.05, 9/0.95/1.3, 10/-0.95/1.3,
+       11/0.35/1.45, 12/-0.35/1.45, 13/0.4/0.72, 14/-0.4/0.72, 15/0.45/0, 16/-0.45/0}
+\def\skelbones{5/6, 5/7, 7/9, 6/8, 8/10, 5/11, 6/12, 11/12, 11/13, 13/15, 12/14, 14/16, 0/1, 0/2, 1/3, 2/4}
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize,
+   jt/.style={circle,fill=#1,inner sep=1.1pt}, jt/.default=primary]
+ % ---------- (a) khung xương COCO trên ảnh ----------
+ \begin{scope}
+  \foreach \n/\x/\y in \skelcoords \coordinate (k\n) at (\x,\y);
+  \foreach \a/\b in \skelbones \draw[thick,primary!70] (k\a) -- (k\b);
+  \foreach \n in {0,...,16} \node[jt] at (k\n) {};
+  \foreach \n/\p in {0/below, 3/right, 4/left, 5/right, 6/left, 7/right, 8/left, 9/right, 10/left,
+       11/right, 12/left, 13/right, 14/left, 15/right, 16/left}
+     \node[\p,inner sep=1.5pt] at (k\n) {\n};
+  \node[above,inner sep=1pt] at (k1) {1}; \node[above,inner sep=1pt] at (k2) {2};
+  \draw[accent,thick,dashed] (0,1.45) -- (0,2.8);
+  \fill[accent] (0,1.45) circle (2pt) node[below=3pt,text=accent] {$\mathbf{h}$};
+  \fill[accent] (0,2.8) circle (2pt) node[above left=0pt,text=accent] {$\mathbf{s}$};
+  \node[text=accent] at (0.18,2.15) {$L$};
+  \node[font=\small] at (0,-0.75) {(a) 17 khớp COCO trên ảnh};
+ \end{scope}
+ \draw[-{Latex[length=2.5mm]},very thick,primary] (1.4,1.7) -- node[above]{PT~\eqref{eq:norm}} (3.3,1.7);
+ % ---------- (b), (c) sau chuẩn hóa ----------
+ \foreach \px/\rot/\col/\cap in {5.6/0/primary/{(b) Đứng, sau chuẩn hóa}, 10.4/90/accent/{(c) Nằm, sau chuẩn hóa}} {
+  \begin{scope}[xshift=\px cm,yshift=1.7cm]
+   \draw[gray!60,dashed] (-2.0,-2.0) rectangle (2.0,2.0);
+   \draw[-{Latex[length=2mm]},gray] (-2.0,0) -- (2.3,0) node[right] {$\tilde x$};
+   \draw[-{Latex[length=2mm]},gray] (0,2.0) -- (0,-2.3) node[right] {$\tilde y$};
+   \begin{scope}[rotate=\rot,scale=0.74,yshift=-1.45cm]
+    \foreach \n/\x/\y in \skelcoords \coordinate (q\n) at (\x,\y);
+    \foreach \a/\b in \skelbones \draw[thick,\col] (q\a) -- (q\b);
+    \foreach \n in {0,...,16} \fill[\col] (q\n) circle (1.3pt);
+   \end{scope}
+   \fill[black] (0,0) circle (1.8pt);
+   \node[font=\small] at (0,-2.85) {\cap};
+  \end{scope}
+ }
+ \node[below right=1pt] at (5.6,1.7) {$\mathbf{h}$};
+ \node[gray] at (7.25,3.55) {$[-3,3]$};
+\end{tikzpicture}}
+\caption{(a) 17 khớp xương COCO, tâm hông $\mathbf{h}$, tâm vai $\mathbf{s}$ và chiều dài thân $L$. (b), (c) Sau chuẩn hóa, mọi khung xương có gốc tại tâm hông và tỉ lệ theo $L$: khi đứng, trục thân hướng thẳng đứng ($\tilde y_{\text{vai}} \approx -1$); khi nằm, trục thân gần nằm ngang.}
+\label{fig:skeleton_norm}
+\end{figure}
+
+
+\paragraph{Cửa sổ trượt và lấy mẫu theo thời gian.} Với mỗi định danh, các vector $\mathbf{f}_t$ được đưa vào bộ đệm vòng (\textit{ring buffer}) dài $T = 30$, lấy mẫu đều ở $10\text{ Hz}$ ($\Delta t = 100\text{ ms}$), tạo thành
+\begin{equation}
+  \mathbf{X}_t = [\mathbf{f}_{t-29}, \dots, \mathbf{f}_t]^\top \in \mathbb{R}^{30 \times 34},
+\end{equation}
+bao phủ $3{,}0\text{ giây}$ chuyển động. Việc lấy mẫu theo đồng hồ thực (\textit{time-gated}) thay vì theo số khung giúp cửa sổ có cùng độ dài thời gian dù tốc độ camera thay đổi, đảm bảo khớp với phân phối dữ liệu lúc huấn luyện.
+
+\subsection{Mạng tích chập 1D cho chuỗi thời gian}\label{sec:bg_cnn1d}
+
+Với chuỗi đa biến $\mathbf{X} \in \mathbb{R}^{T \times C}$, tầng tích chập 1D coi $C = 34$ tọa độ là các kênh và trượt bộ lọc dọc trục thời gian:
+\begin{equation}
+  z_{o}(t) = b_o + \sum_{c=1}^{C} \sum_{\tau=0}^{k-1} w_{o,c,\tau}\; x_c\!\left(t + \tau - \lfloor k/2 \rfloor\right).
+\end{equation}
+Mỗi bộ lọc học một ``mẫu chuyển động'' ngắn (ví dụ tâm vai hạ nhanh trong $3$ khung $= 0{,}3\text{ s}$), và việc xếp chồng nhiều tầng cùng phép gộp (\textit{max-pooling}) mở rộng trường tiếp nhận để bao phủ toàn bộ diễn tiến từ mất thăng bằng đến chạm sàn. So với mạng hồi quy (LSTM~\cite{reflstm}, GRU), CNN 1D tính song song trên toàn chuỗi, có ít tham số hơn, độ trễ thấp và lượng tử hóa INT8 ổn định hơn; nhiều nghiên cứu cho thấy CNN theo thời gian đạt độ chính xác tương đương hoặc tốt hơn RNN trên các bài toán chuỗi~\cite{reftcn}.
+
+\paragraph{Hàm mất mát.} Mô hình xuất logit $z$ và xác suất $p = \sigma(z) = 1/(1+e^{-z})$. Hàm mất mát entropy chéo nhị phân có trọng số lớp dương $w_+$ là
+\begin{equation}
+  \mathcal{L}_{\text{BCE}} = -\frac{1}{N}\sum_{n=1}^{N} \Big[\, w_+\, y_n \log \sigma(z_n) + (1 - y_n)\log\big(1 - \sigma(z_n)\big) \Big].
+  \label{eq:bce}
+\end{equation}
+Chọn $w_+ < 1$ làm mô hình ``thận trọng'' hơn khi dự đoán \textit{Fall}, tức đánh đổi một phần Recall lấy Precision -- phù hợp với hệ thống chạy liên tục, nơi báo động giả làm giảm lòng tin của người trực.
+
+\paragraph{AutoEncoder và sai số tái tạo.} Với nhánh không giám sát, một bộ tự mã hóa $g_\phi \circ f_\theta$ được huấn luyện chỉ trên chuỗi bình thường để tái tạo lại đầu vào. Điểm bất thường là sai số tái tạo trung bình
+\begin{equation}
+  s_{\text{AE}}(\mathbf{X}) = \frac{1}{T \cdot C}\,\big\|\mathbf{X} - g_\phi(f_\theta(\mathbf{X}))\big\|_F^2,
+\end{equation}
+và cửa sổ bị coi là bất thường khi $s_{\text{AE}} > \tau_{\text{AE}}$~\cite{refsakurada}. Ngưỡng $\tau_{\text{AE}}$ được chọn trên tập kiểm định sao cho đạt Recall mục tiêu.
+
+\subsection{Hậu xử lý: hệ số tư thế và bộ lọc chống nhiễu}\label{sec:bg_post}
+
+\paragraph{Ràng buộc sinh cơ học.} Đầu ra của mạng nơ-ron có thể dao động với các tư thế chưa gặp trong dữ liệu huấn luyện. Hệ thống kết hợp tri thức chuyên gia dưới dạng hệ số tư thế $\alpha_{\text{posture}}(\mathbf{X}) \in [0{,}12;\, 1{,}0]$, được tính từ các đặc trưng hình học trên cửa sổ: vị trí tương đối của đầu, vai, gối, cổ chân so với tâm hông; độ nghiêng trục thân và tốc độ hạ của đầu--vai. Hệ số này nhỏ khi cửa sổ khớp với các tư thế sinh hoạt bình thường (đứng, đi, ngồi ghế, cúi nhặt đồ, ngồi xổm, nằm xuống có kiểm soát) và bằng $1$ khi không nhận ra tư thế nào trong số đó. Điểm cuối cùng là
+\begin{equation}
+  s_{\text{fall}} = p_{\text{raw}} \cdot \alpha_{\text{posture}}(\mathbf{X}).
+\end{equation}
+
+\paragraph{Bộ lọc chống nhiễu $k$ trên $n$.} Để loại bỏ các đỉnh nhiễu đơn lẻ, quyết định cuối cùng dùng đa số trên $n$ lần suy luận gần nhất:
+\begin{equation}
+  \hat y_t = \mathbf{1}\!\left[\sum_{i=0}^{n-1} \mathbf{1}\big(s_{\text{fall},\,t-i} > \tau_{\text{fall}}\big) \ge k\right], \qquad k = 3,\; n = 5.
+  \label{eq:debounce}
+\end{equation}
+Nếu xác suất vượt ngưỡng sai ở mỗi bước là $q$ và các bước độc lập, xác suất báo động giả sau bộ lọc là $P_{\text{FA}} = \sum_{i=3}^{5}\binom{5}{i} q^{i}(1-q)^{5-i}$; với $q = 0{,}05$ ta có $P_{\text{FA}} \approx 1{,}2 \times 10^{-3}$, giảm khoảng $40$ lần. Đổi lại, cảnh báo bị trễ tối thiểu $3$ chu kỳ ($\sim 0{,}3\text{ s}$), không đáng kể so với thời gian người chăm sóc phản ứng.
+
+\subsection{Các kỹ thuật nén mô hình}\label{sec:bg_compression}
+
+\subsubsection{Chưng cất tri thức}
+Chưng cất tri thức (\textit{Knowledge Distillation})~\cite{refhinton} huấn luyện một mô hình nhỏ (\textit{student}) bắt chước đầu ra của mô hình lớn (\textit{teacher}). Mất mát của student kết hợp nhãn thật và phân phối ``mềm'' của teacher ở nhiệt độ $T$:
+\begin{equation}
+  \mathcal{L}_{\text{KD}} = (1-\lambda)\,\mathcal{L}_{\text{task}}(y, z_s) + \lambda\, T^2\, \mathrm{KL}\!\Big(\sigma\big(z_t/T\big)\,\Big\|\,\sigma\big(z_s/T\big)\Big).
+\end{equation}
+Với bài toán hồi quy như tái tạo chuỗi hoặc tọa độ khớp, số hạng KL được thay bằng sai số bình phương giữa đầu ra (hoặc đặc trưng trung gian) của student và teacher. Trong dự án, kỹ thuật này được áp dụng để chưng cất từ AutoEncoder teacher (Bi-GRU / ST-Transformer) sang student 1D-CNN, và từ mô hình pose lớn sang YOLOv8n-Pose.
+
+\subsubsection{Cắt tỉa}
+Cắt tỉa (\textit{Pruning}) loại bỏ các trọng số hoặc cấu trúc ít quan trọng~\cite{refhan}. \textbf{Cắt tỉa không cấu trúc} đặt các trọng số có $|w|$ nhỏ nhất về $0$, tạo ra ma trận thưa (\textit{sparsity}); \textbf{cắt tỉa có cấu trúc} loại bỏ cả bộ lọc dựa trên chuẩn $\ell_1$ của chúng~\cite{refli}:
+\begin{equation}
+  \text{score}(F_j) = \|F_j\|_1 = \sum_{c,u,v} |w_{j,c,u,v}|,
+\end{equation}
+và giữ lại các bộ lọc có điểm cao nhất. Sau khi cắt, mô hình được tinh chỉnh (\textit{fine-tune}) vài epoch để phục hồi độ chính xác. Cần lưu ý rằng cắt tỉa không cấu trúc chỉ giảm dung lượng sau khi nén tệp, còn để tăng tốc thật trên CPU cần cắt tỉa có cấu trúc hoặc thư viện hỗ trợ phép tính thưa.
+
+\subsubsection{Gộp BatchNorm vào tích chập}
+Ở chế độ suy luận, BatchNorm là một phép biến đổi affine cố định nên có thể gộp vào tầng tích chập đứng trước~\cite{refjacob}:
+\begin{equation}
+  \mathbf{W}' = \frac{\gamma}{\sqrt{\sigma^2 + \epsilon}}\,\mathbf{W}, \qquad
+  \mathbf{b}' = \frac{\gamma\,(\mathbf{b} - \mu)}{\sqrt{\sigma^2 + \epsilon}} + \beta,
+\end{equation}
+với $\gamma, \beta, \mu, \sigma^2$ là tham số và thống kê của BatchNorm. Phép gộp này loại bỏ một tầng, không làm thay đổi kết quả và giúp bước lượng tử hóa chính xác hơn.
+
+\subsubsection{Lượng tử hóa INT8}
+Lượng tử hóa (\textit{Quantization}) biểu diễn trọng số và kích hoạt bằng số nguyên $8$-bit thay cho số thực $32$-bit~\cite{refjacob,refkrishna}. Với lượng tử hóa affine, một số thực $r$ được ánh xạ thành số nguyên $q$ qua hệ số tỉ lệ $S$ và điểm không $Z$:
+\begin{equation}
+  q = \operatorname{clamp}\!\left(\operatorname{round}\!\left(\frac{r}{S}\right) + Z,\; q_{\min},\; q_{\max}\right), \qquad
+  \hat r = S\,(q - Z),
+  \label{eq:quant}
+\end{equation}
+\begin{equation}
+  S = \frac{r_{\max} - r_{\min}}{q_{\max} - q_{\min}}, \qquad
+  Z = q_{\min} - \operatorname{round}\!\left(\frac{r_{\min}}{S}\right),
+\end{equation}
+với $[q_{\min}, q_{\max}] = [-128, 127]$ cho INT8 hoặc $[0, 255]$ cho UINT8. Lượng tử hóa \textbf{đối xứng} đặt $Z = 0$ (thường dùng cho trọng số), lượng tử hóa \textbf{bất đối xứng} cho phép $Z \ne 0$ (thường dùng cho kích hoạt sau ReLU). Sai số làm tròn bị chặn bởi $|r - \hat r| \le S/2$ trong miền không bị cắt (Hình~\ref{fig:quant}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small,x=1cm]
+  % trục FP32
+  \draw[thick,primary] (-5,1.6) -- (5,1.6);
+  \node[left,primary] at (-5.2,1.6) {FP32};
+  \foreach \x/\l in {-4/$r_{\min}$, 0/$0{,}0$, 4/$r_{\max}$} {\draw[thick,primary] (\x,1.45) -- (\x,1.75); \node[above,primary] at (\x,1.75) {\l};}
+  \draw[primary] (2.3,1.5) -- (2.3,1.7) node[above] {$r$};
+  % trục INT8
+  \draw[thick,accent] (-5,0) -- (5,0);
+  \node[left,accent] at (-5.2,0) {INT8};
+  \foreach \i in {-4,-3.6,...,4.01} \draw[accent!60] (\i,-0.08) -- (\i,0.08);
+  \foreach \x/\l in {-4/$-128$, 4/$127$} {\draw[thick,accent] (\x,-0.15) -- (\x,0.15); \node[below,accent] at (\x,-0.15) {\l};}
+  \draw[thick,accent] (0.4,-0.15) -- (0.4,0.15) node[below=0.25cm,accent] {$Z$};
+  \draw[thick,accent] (2.4,-0.15) -- (2.4,0.15) node[below=0.25cm,accent] {$q$};
+  % ánh xạ
+  \draw[-{Latex[length=2mm]},gray] (-4,1.45) -- (-4,0.15);
+  \draw[-{Latex[length=2mm]},gray] (4,1.45) -- (4,0.15);
+  \draw[-{Latex[length=2mm]},gray] (0,1.45) -- (0.4,0.15);
+  \draw[-{Latex[length=2mm]},thick,primary] (2.3,1.5) -- (2.4,0.15);
+  \node[align=center,font=\scriptsize] at (-2,0.8) {$q = \operatorname{round}(r/S) + Z$};
+  % khoảng S
+  \draw[|<->|,accent] (2.0,0.3) -- (2.4,0.3);
+  \node[accent,font=\scriptsize,above] at (2.0,0.3) {$S$};
+\end{tikzpicture}
+\caption{Lượng tử hóa affine~\eqref{eq:quant}: đoạn số thực $[r_{\min}, r_{\max}]$ được chia đều thành $256$ mức số nguyên với bước $S$; số thực $0$ ứng với điểm không $Z$. Sai số làm tròn không vượt quá $S/2$.}
+\label{fig:quant}
+\end{figure}
+
+
+Lợi ích gồm: dung lượng giảm khoảng $4$ lần (lý thuyết), băng thông bộ nhớ giảm, và các phép nhân--cộng số nguyên được tăng tốc bằng lệnh SIMD trên CPU (AVX2/AVX-512 VNNI trên x86, NEON trên ARM). Trên thực tế tỉ lệ nén thường nhỏ hơn $4\times$ do một số tầng (ví dụ đầu ra, softmax, các tầng nhạy cảm) vẫn giữ FP32 và do metadata của các nút lượng tử hóa.
+
+Có ba cách tiếp cận chính:
+\begin{itemize}
+  \item \textbf{Lượng tử hóa động sau huấn luyện} (\textit{Dynamic PTQ}): trọng số được lượng tử hóa trước; khoảng giá trị của kích hoạt được tính lúc chạy. Không cần dữ liệu hiệu chỉnh, phù hợp với các tầng \texttt{Linear}/\texttt{Conv} nhỏ.
+  \item \textbf{Lượng tử hóa tĩnh sau huấn luyện} (\textit{Static PTQ}): dùng một tập nhỏ dữ liệu hiệu chỉnh (\textit{calibration}) để ước lượng trước $[r_{\min}, r_{\max}]$ của mọi kích hoạt (theo min--max, entropy hoặc percentile). Trong ONNX, mô hình được biểu diễn ở định dạng QDQ (cặp nút \texttt{QuantizeLinear}/\texttt{DequantizeLinear}) để runtime gộp thành các toán tử số nguyên.
+  \item \textbf{Huấn luyện nhận biết lượng tử hóa} (\textit{QAT}): mô phỏng phép làm tròn trong lúc huấn luyện để mô hình thích nghi với sai số lượng tử, cho độ chính xác cao nhất nhưng tốn chi phí huấn luyện.
+\end{itemize}
+Dự án dùng PTQ vì các mô hình nhỏ và chỉ số chất lượng gần như không đổi sau lượng tử hóa (Chương~\ref{ch:implementation}).
+
+\subsection{ONNX và ONNX Runtime}
+
+ONNX (\textit{Open Neural Network Exchange}) là định dạng trung gian mở, biểu diễn mô hình dưới dạng đồ thị tính toán với tập toán tử chuẩn hóa theo phiên bản (\textit{opset})~\cite{refonnx}. Mô hình huấn luyện bằng PyTorch được xuất sang ONNX rồi chạy bằng \textbf{ONNX Runtime}, một bộ máy suy luận hiệu năng cao. ONNX Runtime thực hiện tối ưu đồ thị (gộp toán tử, loại bỏ nút thừa, gấp hằng số) và chọn nhân tính toán phù hợp với phần cứng thông qua các \textit{Execution Provider} (trong đề tài là \texttt{CPUExecutionProvider}). Việc tách mô hình khỏi framework huấn luyện giúp container ở thiết bị biên không cần cài PyTorch, giảm đáng kể dung lượng image và RAM.
+
+\subsection{Hạ tầng truyền dữ liệu thời gian thực}\label{sec:bg_infra}
+
+\begin{itemize}
+  \item \textbf{Apache Kafka}~\cite{refkafka} là nền tảng truyền thông điệp phân tán theo mô hình xuất bản--đăng ký (\textit{publish--subscribe}). Dữ liệu được ghi vào các \textit{topic} dưới dạng nhật ký chỉ ghi thêm (\textit{append-only log}), chia \textit{partition} để mở rộng và lưu bền trên đĩa, nên người tiêu thụ (\textit{consumer}) có thể đọc lại khi bị gián đoạn. Chế độ KRaft thay ZooKeeper bằng giao thức đồng thuận Raft tích hợp, đơn giản hóa triển khai. Kafka giúp \emph{tách rời} thiết bị biên (\textit{producer}) và máy chủ trung tâm (\textit{consumer}).
+  \item \textbf{WebSocket}~\cite{refwebsocket} là giao thức truyền song công toàn phần trên một kết nối TCP duy nhất, được nâng cấp từ HTTP. Khác với cơ chế hỏi vòng (\textit{polling}), máy chủ có thể đẩy dữ liệu ngay khi có, phù hợp để truyền khung hình JPEG và số liệu tới dashboard với độ trễ thấp.
+  \item \textbf{Kho đối tượng tương thích S3} (MinIO) lưu các tệp nhị phân như ảnh bằng chứng, còn \textbf{cơ sở dữ liệu quan hệ} (PostgreSQL) lưu siêu dữ liệu sự cố có cấu trúc để truy vấn và thống kê.
+  \item \textbf{Prometheus} thu thập số đo theo chuỗi thời gian bằng cơ chế kéo (\textit{pull}) định kỳ từ điểm cuối \texttt{/metrics}; \textbf{Grafana} trực quan hóa các chuỗi này thành bảng điều khiển giám sát.
+\end{itemize}
+Chi tiết thiết kế hạ tầng được trình bày ở Chương~\ref{ch:method}.
+
+% ---------------------------------------------------------------------
+\section{Các công trình liên quan}\label{sec:bg_related}
+% ---------------------------------------------------------------------
+
+Các khảo sát~\cite{refmubashir,refigual} chia hệ thống phát hiện té ngã thành ba nhóm theo loại cảm biến: thiết bị đeo, cảm biến môi trường và thị giác máy tính.
+
+\subsection{Phương pháp dựa trên thiết bị đeo}
+Hướng tiếp cận sớm nhất dùng gia tốc kế và con quay hồi chuyển gắn trên người. Bourke và cộng sự~\cite{refbourke} đặt ngưỡng trên độ lớn gia tốc tổng hợp ở thân và đùi, đạt độ nhạy cao trên dữ liệu té ngã diễn lại. Ưu điểm của nhóm này là chi phí thấp, không phụ thuộc ánh sáng và bảo vệ quyền riêng tư; nhược điểm là người dùng (đặc biệt người cao tuổi) phải luôn đeo và sạc thiết bị, và dễ báo nhầm khi thiết bị bị rơi hoặc va chạm mạnh.
+
+\subsection{Phương pháp dựa trên cảm biến môi trường}
+Nhóm này dùng cảm biến rung sàn, cảm biến áp lực, radar hoặc tín hiệu Wi-Fi để nhận biết té ngã mà không cần người dùng đeo thiết bị~\cite{refmubashir}. Tuy không xâm lấn, các phương pháp này nhạy với nhiễu môi trường, khó phân biệt nhiều người và thường cần phần cứng chuyên dụng.
+
+\subsection{Phương pháp dựa trên thị giác máy tính}
+
+\paragraph{Đặc trưng thiết kế thủ công.} Các nghiên cứu đầu tiên tách tiền cảnh bằng trừ nền, rồi dùng đặc trưng hình học như tỉ lệ rộng/cao của hộp bao, góc nghiêng của ellipse bao quanh người và vận tốc trọng tâm. Charfi và cộng sự~\cite{reflei} xây dựng bộ dữ liệu Le2i và dùng các đặc trưng này với SVM/AdaBoost. Kwolek và Kepski~\cite{refurfd} công bố bộ UR Fall Detection (URFD), kết hợp camera độ sâu Kinect với gia tốc kế. Các phương pháp này nhẹ nhưng nhạy với thay đổi ánh sáng, bóng đổ và góc camera.
+
+\paragraph{Học sâu trên ảnh RGB.} Núñez-Marcos và cộng sự~\cite{refnunez} dùng CNN trên chồng luồng quang học (\textit{optical flow}) và học chuyển giao, đạt kết quả tốt trên URFD và Le2i. Tuy nhiên, mô hình nhận trực tiếp ảnh hoặc luồng quang học có chi phí tính toán lớn (luồng quang học đặc rất tốn kém), khó chạy thời gian thực trên CPU, và dễ học theo nền thay vì theo chuyển động của người.
+
+\paragraph{Học sâu trên khung xương.} Sự phát triển của ước lượng tư thế (OpenPose~\cite{refopenpose}, ViTPose~\cite{refvitpose}, YOLO-Pose~\cite{refyolopose}) mở ra hướng dùng khung xương làm biểu diễn trung gian. Lie và cộng sự~\cite{reflie} trích khung xương 2D bằng OpenPose rồi phân loại chuỗi bằng LSTM. Chen và cộng sự~\cite{refchen} dùng OpenPose kết hợp các đặc trưng tốc độ hạ tâm hông, góc trục thân và tỉ lệ rộng/cao. Yan và cộng sự~\cite{refstgcn} đề xuất ST-GCN mô hình hóa khung xương như đồ thị không gian--thời gian cho nhận dạng hành động; Keskes và Noumeur~\cite{refkeskes} áp dụng ST-GCN với học chuyển giao cho phát hiện té ngã và đạt độ chính xác cao trên các bộ dữ liệu chuẩn. Hạn chế chung của nhóm này là bộ ước lượng tư thế (OpenPose, ViTPose) thường cần GPU; phần lớn công trình chỉ xử lý một người, và ít công trình đánh giá trên các mẫu khó như tự nằm xuống hay cúi nhặt đồ.
+
+\paragraph{Phát hiện bất thường không giám sát.} Do dữ liệu té ngã khan hiếm, một số công trình coi té ngã là bất thường so với chuyển động bình thường và dùng AutoEncoder hoặc mô hình chuỗi để học phân phối ADL, phát hiện ngã qua sai số tái tạo~\cite{refsakurada}. Cách này giảm phụ thuộc vào nhãn té ngã nhưng dễ báo động giả với các hoạt động bình thường hiếm gặp.
+
+\subsection{Nén mô hình cho thiết bị biên}
+Các kỹ thuật nén như cắt tỉa và mã hóa trọng số~\cite{refhan,refli}, chưng cất tri thức~\cite{refhinton} và lượng tử hóa số nguyên~\cite{refjacob,refkrishna} đã được chứng minh có thể giảm nhiều lần dung lượng và độ trễ mà gần như không mất độ chính xác. Kiến trúc nhẹ như MobileNet~\cite{refmobilenet} và YOLOv8n~\cite{refyolo} được thiết kế riêng cho thiết bị hạn chế tài nguyên. Tuy vậy, phần lớn nghiên cứu phát hiện té ngã chỉ báo cáo độ chính xác, ít khi đánh giá đồng thời độ trễ, dung lượng và ảnh hưởng của lượng tử hóa trong một hệ thống đầu--cuối.
+
+\subsection{So sánh và vị trí của đề tài}
+
+Bảng~\ref{tab:related_compare} tóm tắt các hướng tiếp cận chính và so sánh với đề tài.
+
+\begin{table}[htbp]
+\centering
+\caption{So sánh các hướng tiếp cận phát hiện té ngã.}
+\label{tab:related_compare}
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabularx}{\textwidth}{@{}L{3.3cm}L{3.0cm}C{1.3cm}C{1.4cm}Y@{}}
+\toprule
+\textbf{Hướng tiếp cận} & \textbf{Đại diện} & \textbf{Đa người} & \textbf{CPU biên} & \textbf{Hạn chế chính} \\
+\midrule
+Thiết bị đeo, ngưỡng gia tốc & Bourke và cs.~\cite{refbourke} & -- & Có & Phải đeo liên tục; báo nhầm khi thiết bị va chạm \\
+Đặc trưng thủ công từ ảnh & Charfi và cs.~\cite{reflei}, Kwolek và cs.~\cite{refurfd} & Không & Có & Nhạy với ánh sáng, bóng đổ, góc camera \\
+CNN trên luồng quang học & Núñez-Marcos và cs.~\cite{refnunez} & Không & Không & Chi phí tính toán lớn, phụ thuộc nền \\
+Khung xương + LSTM / đặc trưng & Lie và cs.~\cite{reflie}, Chen và cs.~\cite{refchen} & Hạn chế & Không & Bộ pose (OpenPose) cần GPU \\
+Khung xương + ST-GCN & Keskes và cs.~\cite{refkeskes} & Hạn chế & Không & Mô hình đồ thị nặng hơn, ít tối ưu cho biên \\
+\midrule
+\textbf{Đề tài} & Gate CNN + YOLOv8n-Pose + ByteTrack + 1D-CNN, INT8 & \textbf{Có} & \textbf{Có} & Dữ liệu huấn luyện là té ngã diễn lại; quy tắc tư thế đặt thủ công \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Từ tổng quan trên, đề tài kế thừa hướng \textbf{khung xương + mô hình thời gian} vì biểu diễn gọn, bất biến với ngoại cảnh và bảo vệ quyền riêng tư, đồng thời giải quyết các khoảng trống sau:
+\begin{enumerate}
+  \item \textbf{Chạy hoàn toàn trên CPU biên:} thay bộ pose nặng bằng YOLOv8n-Pose một giai đoạn đã lượng tử hóa INT8, thêm cổng lọc Stage~0 để thoát sớm khi phòng trống.
+  \item \textbf{Đa người:} kết hợp ByteTrack với chi phí ghép cặp có thông tin khung xương, mỗi người có bộ đệm và bộ lọc chống nhiễu riêng.
+  \item \textbf{Giảm báo động giả:} chọn ngưỡng theo $F_{0.5}$, kết hợp hệ số tư thế sinh cơ học và bộ lọc $3/5$, đánh giá riêng trên tập mẫu khó.
+  \item \textbf{Hệ thống đầu--cuối:} đánh giá đồng thời chất lượng, dung lượng và độ trễ trước/sau nén, tích hợp với hạ tầng Kafka, WebSocket, PostgreSQL, MinIO và Prometheus/Grafana.
+\end{enumerate}
+
+\keyidea{\textbf{Tóm tắt chương.} Té ngã là một \emph{quá trình} theo thời gian, nên cần chuỗi khung xương của từng người thay vì một ảnh đơn lẻ. Lý thuyết về tích chập tách được theo chiều sâu, phát hiện một giai đoạn, ghép cặp Hungarian/ByteTrack, CNN 1D và nén mô hình (chưng cất, cắt tỉa, lượng tử hóa INT8) là cơ sở để xây dựng chuỗi suy luận ba tầng đủ nhẹ cho CPU biên, được trình bày chi tiết ở các chương sau.}
+
+% =====================================================================
+\chapter{Phương pháp và thiết kế}\label{ch:method}
+% =====================================================================
+
+\section{Yêu cầu và tiêu chí}
+[Mô tả yêu cầu của đề tài và tiêu chí đánh giá kết quả.]
+
+\section{Phương pháp đề xuất}
+[Trình bày phương pháp, mô hình hoặc quy trình được sử dụng.]
+
+\section{Thiết kế thực hiện}
+[Mô tả thiết kế, các thành phần và cách chúng phối hợp với nhau.]
+
+% =====================================================================
+% CHƯƠNG 4: XÂY DỰNG & TỐI ƯU HÓA MÔ HÌNH AI
+% (Nội dung được tách ra file riêng section4.tex để thuận tiện chỉnh sửa)
+% =====================================================================
+\input{section4.tex}
+
+
+% =====================================================================
+% =====================================================================
+\chapter{Kết quả và đánh giá}\label{ch:results}
+% =====================================================================
+
+% ---------------------------------------------------------------------
+% GHI CHÚ CHO NHÓM (không hiển thị khi biên dịch):
+% - Mọi số trong chương này lấy từ ml_pipeline/models/benchmark/benchmark.json (lần chạy 2026-10-22 22:50,
+%   sau commit b08721b) và từ bảng của 06_eval_model1_pose.py trên Kaggle (COCO val2017, 320 px).
+% - Lệnh tái lập đầy đủ được ghi trong ml_pipeline/models/benchmark/benchmark.md.
+% - Hình benchmark_stage1.pdf và benchmark_system.pdf nằm trong thư mục figs/.
+% - Một số con số ở Chương 4 và Chương 6 (mAP@50 80,69%, 15,799 ms/frame, 63,3 FPS, INT8 nhanh hơn 1,24x)
+%   KHÔNG khớp với kết quả đo lại ở đây; cần thống nhất trước khi nộp.
+% - mAP trên COCO của bản INT8 static chưa đo; điền vào Bảng~\ref{tab:bench_pose_acc} sau khi chạy 06 trên Kaggle.
+% ---------------------------------------------------------------------
+
+Chương này trình bày kết quả thực nghiệm định lượng của hệ thống ba tầng đã mô tả ở Chương~\ref{ch:implementation}. Khác với các số liệu tổng hợp ở cuối chương trước, toàn bộ kết quả dưới đây được đo lại trong cùng một môi trường, bằng một quy trình tự động và có thể tái lập: mỗi con số đều sinh ra từ một lệnh chạy cụ thể, kèm thông tin phần cứng và phiên bản phần mềm. Mục~\ref{sec:res_setup} mô tả môi trường và giao thức đo; Mục~\ref{sec:res_models} báo cáo kết quả của từng mô hình; Mục~\ref{sec:res_e2e} đánh giá toàn bộ chuỗi suy luận trên video; Mục~\ref{sec:res_eval} đối chiếu kết quả với mục tiêu đề ra và Mục~\ref{sec:res_discussion} thảo luận các yếu tố ảnh hưởng cũng như giới hạn của phép đo.
+
+% =====================================================================
+\section{Môi trường và giao thức đo}\label{sec:res_setup}
+% =====================================================================
+
+\subsection{Môi trường thực nghiệm}
+
+Toàn bộ phép đo độ trễ, bộ nhớ và độ chính xác của Stage~0 và Stage~2 được thực hiện trên một máy tính xách tay đóng vai trò thiết bị biên, \textbf{chỉ sử dụng CPU}: bộ xử lý AMD x86-64 với 8 nhân vật lý / 16 luồng (xung tối đa $3{,}8\text{ GHz}$), $27{,}8\text{ GB}$ RAM, hệ điều hành Windows~11. Môi trường phần mềm gồm Python~3.12.13, ONNX Runtime~1.31.0 (\texttt{CPUExecutionProvider}), Ultralytics~8.4.180, PyTorch~2.14.1 (bản CPU) và OpenCV~5.0.0. Độ chính xác của Stage~1 (mAP) được đo riêng trên nền tảng Kaggle vì cần toàn bộ tập COCO val2017; các phép đo đó chỉ dùng để so sánh độ chính xác, không dùng để so sánh độ trễ.
+
+\subsection{Giao thức đo}
+
+Quy trình đo được hiện thực trong script \texttt{ml\_pipeline/07\_benchmark\_edge.py} và tuân theo các nguyên tắc sau:
+
+\begin{itemize}
+    \item \textbf{Độ trễ và thông lượng.} Mỗi mô hình được chạy với batch bằng $1$, \textbf{khởi động 20 lần} rồi \textbf{đo 200 lần}. Chúng tôi báo cáo trung vị (p50), phân vị 95 (p95) và trung bình; thông lượng được quy đổi theo $\text{FPS} = 1000/\overline{t}$ với $\overline{t}$ là độ trễ trung bình (ms). Với Stage~0 và Stage~2, phép đo chỉ bao gồm phần suy luận của ONNX Runtime trên đầu vào đúng kích thước. Với Stage~1, mô hình được gọi qua Ultralytics đúng như thiết bị biên thực hiện, nên độ trễ bao gồm cả tiền xử lý (letterbox về $320\times 320$), suy luận và hậu xử lý NMS trên khung hình $640\times 480$.
+    \item \textbf{Bộ nhớ RAM.} Mỗi mô hình được đo trong \textbf{một tiến trình riêng} để lượng bộ nhớ không bị cộng dồn giữa các mô hình. \emph{RAM của mô hình} được tính bằng bộ nhớ đỉnh của tiến trình (peak working set) trừ đi bộ nhớ đã dùng trước khi nạp mô hình, tức là phần bộ nhớ do mô hình và phiên suy luận chiếm thêm. Chúng tôi cũng báo cáo \emph{RAM đỉnh} của cả tiến trình để phản ánh chi phí thư viện.
+    \item \textbf{Bộ nhớ lưu trữ (Flash).} Tính bằng tổng kích thước tệp của các mô hình được triển khai trong \texttt{edge/assets/checkpoints/}.
+    \item \textbf{Toàn bộ chuỗi suy luận.} Hệ thống được khởi tạo bằng đúng hàm \texttt{build\_edge\_pipeline()} và tệp cấu hình \texttt{edge/config.yaml} của thiết bị biên, sau đó xử lý tuần tự từng khung hình của video UR Fall nhanh nhất có thể. Độ trễ của từng tầng được lấy từ bản tin đo lường (telemetry) mà chính chuỗi suy luận phát ra.
+\end{itemize}
+
+\subsection{Dữ liệu đánh giá}
+
+\begin{itemize}
+    \item \textbf{Stage~0 (Person Gate).} Tập kiểm thử được xây dựng bằng script \texttt{07b\_build\_gate\_testset.py} \emph{chỉ từ các video không tham gia huấn luyện}: script huấn luyện Stage~0 sử dụng 24 video \texttt{cam0} đầu tiên, vì vậy tập kiểm thử gồm các video \texttt{cam0} còn lại và toàn bộ video \texttt{cam1} (camera gắn trần, góc nhìn khác). Nhãn ``có người'' được gán bởi một bộ phát hiện độc lập với hệ thống (YOLOv8m huấn luyện trên COCO, ngưỡng tin cậy $0{,}5$). Do bộ dữ liệu UR Fall hầu như không có khung hình phòng trống thực sự, mỗi video cho một ảnh ``phòng trống'' được ghép từ các điểm ảnh nằm ngoài hộp giới hạn người qua nhiều khung hình. Sau khi kiểm tra bằng mắt, 8 ảnh ghép còn sót bóng người bị loại. Tập cuối cùng gồm $1.103$ ảnh: $1.061$ ảnh có người và $42$ ảnh phòng trống.
+    \item \textbf{Stage~1 (Pose).} Độ chính xác được đo bằng mAP theo OKS trên COCO val2017 (các ảnh có chú thích keypoint: $2.346$ ảnh, $6.352$ người) ở kích thước $320\times 320$. Ngoài ra, để so sánh các biến thể lượng tử hóa trên dữ liệu đúng miền ứng dụng, chúng tôi đo \emph{độ trung thành} của mỗi biến thể so với mô hình FP32 trên $300$ khung hình từ $37$ video UR Fall không dùng để hiệu chỉnh.
+    \item \textbf{Stage~2 (Fall Classifier).} Tập kiểm thử được dựng lại từ \texttt{dataset\_le2i\_mixed.npz} theo đúng quy trình chia dữ liệu của script huấn luyện \texttt{05}: gồm $181$ cửa sổ té ngã và $2.629$ cửa sổ bình thường ($2.279$ cửa sổ gốc cộng $350$ mẫu khó). Ngưỡng phân loại $0{,}58$ được lấy từ cấu hình triển khai, và điểm số được nhân với hệ số tư thế đứng như trong chuỗi suy luận thực tế.
+\end{itemize}
+
+% =====================================================================
+\section{Kết quả trên từng mô hình}\label{sec:res_models}
+% =====================================================================
+
+\subsection{Stage 1 -- YOLOv8n-Pose: trước và sau tối ưu}\label{sec:res_pose}
+
+Stage~1 là thành phần nặng nhất của hệ thống nên được khảo sát chi tiết nhất. Chúng tôi so sánh \textbf{cùng một checkpoint} ở bốn dạng: (i) mô hình PyTorch FP32 gốc (\texttt{.pt}); (ii) mô hình ONNX FP32 được xuất từ checkpoint đó (opset~14); (iii) mô hình ONNX INT8 lượng tử hóa động (\emph{dynamic quantization}) đang được triển khai; và (iv) mô hình ONNX INT8 lượng tử hóa tĩnh dạng QDQ (\emph{static quantization}) do chúng tôi đề xuất. Việc kiểm tra trực tiếp trọng số cho thấy cả $73$ tensor đã lượng tử hóa của bản (iii) khớp với trọng số FP32 của (i) với sai số tương đối lớn nhất khoảng $0{,}39\%$, đúng bằng một bước làm tròn của INT8. Điều này xác nhận cả bốn dạng là cùng một mô hình và phép so sánh là công bằng.
+
+Bản (iv) được tạo bằng script \texttt{08\_static\_quantize\_pose.py}: hiệu chỉnh bằng $300$ khung hình UR Fall đã tiền xử lý giống hệt khi suy luận, trọng số lượng tử hóa INT8 theo từng kênh, kích hoạt UINT8, phương pháp hiệu chỉnh MinMax. Phần giải mã của đầu ra (DFL, giải mã hộp và keypoint) cùng các lớp tích chập cuối của đầu dự đoán được giữ ở FP32, vì thí nghiệm cho thấy lượng tử hóa toàn bộ đầu ra khiến mô hình không còn phát hiện được người nào (Bảng~\ref{tab:bench_pose_fidelity}).
+
+\begin{table}[htbp]
+\centering
+\caption{Kích thước, độ trễ và bộ nhớ của Stage~1 ở bốn dạng (CPU, batch 1, warmup 20, 200 lần đo; độ trễ gồm tiền xử lý, suy luận và NMS).}
+\label{tab:bench_pose}
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Dạng mô hình} & \textbf{Kích thước} & \textbf{p50 (ms)} & \textbf{p95 (ms)} & \textbf{FPS} & \textbf{RAM mô hình} & \textbf{RAM đỉnh} \\
+\midrule
+FP32 PyTorch (\texttt{.pt}) & $6{,}49$ MB & $19{,}65$ & $25{,}58$ & $49{,}1$ & $145{,}1$ MB & $358{,}6$ MB \\
+FP32 ONNX & $12{,}70$ MB & $18{,}66$ & $43{,}48$ & $43{,}3$ & $144{,}4$ MB & $358{,}2$ MB \\
+INT8 dynamic (đang triển khai) & $3{,}40$ MB & $172{,}19$ & $197{,}75$ & $5{,}7$ & $137{,}3$ MB & $351{,}1$ MB \\
+\textbf{INT8 static QDQ (đề xuất)} & $\mathbf{3{,}60}$ \textbf{MB} & $\mathbf{8{,}39}$ & $\mathbf{9{,}73}$ & $\mathbf{117{,}2}$ & $\mathbf{135{,}0}$ \textbf{MB} & $\mathbf{348{,}5}$ \textbf{MB} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \IfFileExists{benchmark_stage1.pdf}{\includegraphics[width=\textwidth]{benchmark_stage1.pdf}}{\fbox{\parbox[c][4cm][c]{0.95\textwidth}{\centering\small [Hình benchmark\_stage1.pdf]}}}
+    \caption{So sánh Stage~1 ở bốn dạng: kích thước tệp, độ trễ p50 (vạch thể hiện p95) và RAM tăng thêm khi chạy mô hình.}
+    \label{fig:bench_stage1}
+\end{figure}
+
+Bảng~\ref{tab:bench_pose} và Hình~\ref{fig:bench_stage1} cho thấy một kết quả trái với kỳ vọng thông thường về lượng tử hóa. \textbf{Bản INT8 dynamic đang triển khai nhỏ hơn bản \texttt{.pt} $1{,}91\times$ nhưng lại chậm hơn khoảng $8{,}8\times$} ($172{,}19$ so với $19{,}65\text{ ms}$), chỉ đạt $5{,}7$ FPS. Ngược lại, \textbf{bản INT8 static QDQ vừa nhỏ ($3{,}60\text{ MB}$, nhỏ hơn $1{,}80\times$) vừa nhanh nhất}: $8{,}39\text{ ms}$ (p50), nhanh hơn $20{,}5\times$ so với bản dynamic và $2{,}3\times$ so với bản PyTorch FP32. Bản static cũng ổn định hơn rõ rệt, với khoảng cách giữa p50 và p95 chỉ $1{,}3\text{ ms}$. Bản ONNX FP32 có kích thước gấp đôi \texttt{.pt} vì lưu trọng số dạng float32 không nén, trong khi tệp \texttt{.pt} lưu ở dạng float16. Về bộ nhớ, RAM do mô hình chiếm thêm của cả bốn dạng chênh nhau dưới $10\text{ MB}$ (khoảng $135$--$145\text{ MB}$). Phần lớn lượng RAM này đến từ thời gian chạy và các bộ đệm trung gian chứ không phải từ trọng số, nên lượng tử hóa gần như không làm giảm RAM khi chạy.
+
+\begin{table}[htbp]
+\centering
+\caption{Độ trung thành của các biến thể INT8 so với mô hình FP32 trên 300 khung hình UR Fall không dùng để hiệu chỉnh ($219$ người được FP32 phát hiện ở ngưỡng $0{,}25$).}
+\label{tab:bench_pose_fidelity}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Biến thể} & \textbf{F1 khớp phát hiện} & \textbf{IoU hộp TB} & \textbf{OKS keypoint TB} & \textbf{Số phát hiện} \\
+\midrule
+INT8 dynamic (đang triển khai) & $0{,}920$ & $0{,}953$ & $0{,}782$ & $218$ \\
+INT8 static, giữ FP32 phần giải mã (\textbf{chọn}) & $0{,}855$ & $0{,}955$ & $0{,}858$ & $258$ \\
+INT8 static, giải mã FP32 + nhánh phân loại FP32 & $0{,}897$ & $0{,}962$ & $0{,}870$ & $238$ \\
+INT8 static, giữ FP32 toàn bộ đầu dự đoán & $0{,}899$ & $0{,}968$ & $0{,}925$ & $237$ \\
+INT8 static, hiệu chỉnh Entropy & $0{,}838$ & $0{,}956$ & $0{,}842$ & $292$ \\
+INT8 static, hiệu chỉnh Percentile & $0{,}871$ & $0{,}959$ & $0{,}838$ & $263$ \\
+INT8 static, lượng tử hóa toàn bộ & $0{,}000$ & -- & -- & $0$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Bảng~\ref{tab:bench_pose_fidelity} giải thích lựa chọn cấu hình. Lượng tử hóa toàn bộ đồ thị làm hỏng hoàn toàn đầu ra, vì phần giải mã phải biểu diễn đồng thời các giá trị xác suất nhỏ và tọa độ điểm ảnh lớn trong cùng một dải số nguyên 8 bit. Khi giữ phần giải mã ở FP32, bản static cho keypoint khớp với FP32 tốt hơn bản dynamic (OKS $0{,}858$ so với $0{,}782$) nhưng sinh thêm khoảng $18\%$ phát hiện ở ngưỡng $0{,}25$. Giữ thêm nhánh phân loại hoặc toàn bộ đầu dự đoán ở FP32 giúp tăng độ trung thành (OKS đến $0{,}925$), nhưng đổi lại kích thước tăng lên $4{,}63$--$6{,}43\text{ MB}$ và độ trễ $10{,}8$--$12{,}0\text{ ms}$, không còn nhanh hơn bản FP32 ONNX trong cùng lần đo. Vì vậy, chúng tôi chọn cấu hình giữ FP32 phần giải mã để đạt được cả hai mục tiêu kích thước và tốc độ, và chấp nhận một lượng nhỏ phát hiện thừa. Các phát hiện thừa này có điểm tin cậy thấp và phần lớn sẽ bị loại bởi ngưỡng $0{,}35$ cùng bước kiểm tra keypoint ở hậu xử lý của thiết bị biên.
+
+\begin{table}[htbp]
+\centering
+\caption{Độ chính xác ước lượng tư thế trên COCO val2017 ở $320\times 320$ (2.346 ảnh, 6.352 người), đo bằng \texttt{06\_eval\_model1\_pose.py}.}
+\label{tab:bench_pose_acc}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Mô hình} & \textbf{Pose mAP@50} & \textbf{Pose mAP@50:95} \\
+\midrule
+YOLOv8n-Pose gốc của Ultralytics, FP32 & $0{,}643$ & $0{,}353$ \\
+YOLOv8n-Pose gốc của Ultralytics, INT8 dynamic & $0{,}631$ & $0{,}325$ \\
+Mô hình đang triển khai, INT8 dynamic & $0{,}504$ & $0{,}151$ \\
+Mô hình đang triển khai, INT8 static QDQ & \multicolumn{2}{c}{\textit{chưa đo}} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Bảng~\ref{tab:bench_pose_acc} cho thấy một vấn đề quan trọng khác của mô hình đang triển khai: mAP@50:95 chỉ đạt $0{,}151$, thấp hơn một nửa so với chính YOLOv8n-Pose gốc sau lượng tử hóa động ($0{,}325$). Lượng tử hóa động trên mô hình gốc chỉ làm mất $2{,}8$ điểm mAP@50:95, vì vậy phần suy giảm lớn chủ yếu đến từ quá trình tinh chỉnh mô hình trước đó chứ không phải từ lượng tử hóa. Vấn đề này được phân tích ở Mục~\ref{sec:res_discussion}.
+
+\subsection{Stage 0 -- Person Presence Gate}
+
+\begin{table}[htbp]
+\centering
+\caption{Kết quả của Stage~0 (INT8 đang triển khai) trên tập kiểm thử 1.103 ảnh, ngưỡng $0{,}35$.}
+\label{tab:bench_gate}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{lr@{\hspace{2.5em}}lr}
+\toprule
+\multicolumn{2}{c}{\textbf{Hiệu năng}} & \multicolumn{2}{c}{\textbf{Độ chính xác}} \\
+\midrule
+Kích thước tệp & $53{,}8$ KB & Accuracy & $94{,}29\%$ \\
+Độ trễ p50 / p95 & $0{,}73$ / $0{,}84$ ms & Precision & $99{,}50\%$ \\
+Thông lượng & $1.408{,}8$ FPS & Recall & $94{,}53\%$ \\
+RAM mô hình / RAM đỉnh & $12{,}8$ / $63{,}3$ MB & F1-Score & $96{,}96\%$ \\
+ & & BCE loss & $0{,}2343$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Stage~0 đạt mục tiêu thiết kế là một bộ lọc rất nhẹ: chưa đến $1\text{ ms}$ mỗi khung hình và khoảng $13\text{ MB}$ RAM (Bảng~\ref{tab:bench_gate}). Trên tập kiểm thử, cổng lọc bỏ sót $58$ trong $1.061$ ảnh có người (Recall $94{,}53\%$) và nhận nhầm $5$ trong $42$ ảnh phòng trống. Về mặt vận hành, việc bỏ sót một khung hình riêng lẻ được bù đắp bởi cơ chế giữ cổng mở trong $1{,}0\text{ s}$ (\emph{grace period}) và khi đang có người được theo dõi. Ngược lại, nhận nhầm phòng trống chỉ khiến Stage~1 chạy thêm mà không gây báo động sai. Vì chỉ có $42$ mẫu âm và đều là ảnh ghép, giá trị Precision nên được hiểu là ước lượng sơ bộ.
+
+\subsection{Stage 2 -- Supervised 1D-CNN Fall Classifier}
+
+\begin{table}[htbp]
+\centering
+\caption{Kết quả của Stage~2 (INT8 đang triển khai) trên 2.810 cửa sổ 30 khung hình (181 té ngã), ngưỡng $0{,}58$.}
+\label{tab:bench_clf}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Cách tính điểm} & \textbf{Accuracy} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} & \textbf{Báo động giả} \\
+\midrule
+Xác suất mô hình $\times$ hệ số tư thế (như triển khai) & $100{,}00\%$ & $100{,}00\%$ & $100{,}00\%$ & $100{,}00\%$ & $0$ \\
+Chỉ xác suất mô hình & $97{,}62\%$ & $72{,}98\%$ & $100{,}00\%$ & $84{,}38\%$ & $67$ \\
+\bottomrule
+\multicolumn{6}{l}{\footnotesize Hiệu năng: $94{,}7$ KB; p50 / p95 $= 0{,}11$ / $0{,}13$ ms; $8.576$ cửa sổ/giây; RAM mô hình $11{,}3$ MB; BCE loss $0{,}1320$.}
+\end{tabular}
+\end{table}
+
+Stage~2 có chi phí tính toán không đáng kể ($0{,}11\text{ ms}$ mỗi cửa sổ) và đạt kết quả tuyệt đối trên tập kiểm thử khi áp dụng đầy đủ hậu xử lý của hệ thống (Bảng~\ref{tab:bench_clf}). Dòng thứ hai làm rõ vai trò của hệ số tư thế đứng (Mục~\ref{sec:bg_post}): nếu chỉ dùng xác suất của mạng 1D-CNN, mô hình vẫn bắt được toàn bộ $181$ cú ngã nhưng sinh ra $67$ báo động giả. Hệ số tư thế loại bỏ toàn bộ các báo động giả này, đưa Precision từ $72{,}98\%$ lên $100\%$. Như vậy, quy tắc sinh cơ học đóng góp phần lớn vào khả năng chống báo động giả của hệ thống. Kết quả tuyệt đối này cần được diễn giải thận trọng, như thảo luận ở Mục~\ref{sec:res_discussion}.
+
+% =====================================================================
+\section{Kết quả toàn bộ chuỗi suy luận}\label{sec:res_e2e}
+% =====================================================================
+
+\begin{table}[htbp]
+\centering
+\caption{Độ trễ toàn bộ chuỗi suy luận trên video UR Fall (\texttt{InferencePipeline} của thiết bị biên, chạy nhanh nhất có thể). Độ trễ là trung bình mỗi khung hình; Stage~1 và Stage~2 chỉ tính trên các khung hình mà tầng đó thực sự chạy.}
+\label{tab:bench_e2e}
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrrrrrrr}
+\toprule
+\textbf{Video} & \textbf{Stage 1} & \textbf{FPS} & \textbf{p50 / p95 (ms)} & \textbf{Stage 0} & \textbf{Stage 1} & \textbf{Stage 2} & \textbf{CPU} & \textbf{RAM đỉnh} \\
+\midrule
+\texttt{fall-01} & INT8 dynamic & $5{,}5$ & $177{,}1$ / $193{,}5$ & $3{,}52$ & $175{,}00$ & $0{,}93$ & $83\%$ & $428$ MB \\
+\texttt{fall-01} & INT8 static & $\mathbf{41{,}9}$ & $14{,}1$ / $20{,}7$ & $3{,}01$ & $19{,}55$ & -- & $61\%$ & $423$ MB \\
+\texttt{adl-01} & INT8 dynamic & $5{,}4$ & $178{,}4$ / $194{,}9$ & $4{,}03$ & $179{,}67$ & $0{,}54$ & $79\%$ & $428$ MB \\
+\texttt{adl-01} & INT8 static & $\mathbf{47{,}2}$ & $11{,}7$ / $15{,}2$ & $2{,}74$ & $18{,}04$ & -- & $60\%$ & $424$ MB \\
+\bottomrule
+\multicolumn{9}{l}{\footnotesize Video \texttt{fall-01}: 160 khung hình; \texttt{adl-01}: 150 khung hình. CPU tính theo phần trăm toàn máy (16 luồng). Dấu ``--'': Stage~2 chưa đủ 30 mẫu.}
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \IfFileExists{benchmark_system.pdf}{\includegraphics[width=\textwidth]{benchmark_system.pdf}}{\fbox{\parbox[c][4cm][c]{0.95\textwidth}{\centering\small [Hình benchmark\_system.pdf]}}}
+    \caption{Độ chính xác của Stage~0, Stage~2 và độ trễ mỗi khung hình của toàn bộ chuỗi suy luận với hai phiên bản Stage~1; vạch đứt là ngân sách $100\text{ ms}$ của chu kỳ $10\text{ Hz}$.}
+    \label{fig:bench_system}
+\end{figure}
+
+Bảng~\ref{tab:bench_e2e} và Hình~\ref{fig:bench_system} cho thấy với cấu hình đang triển khai, \textbf{toàn hệ thống chỉ đạt $5{,}4$--$5{,}5$ FPS}. Mỗi khung hình mất khoảng $183\text{ ms}$, vượt xa ngân sách $100\text{ ms}$ của chu kỳ lấy mẫu $10\text{ Hz}$, và hơn $95\%$ thời gian đó nằm ở Stage~1. Khi thay Stage~1 bằng bản INT8 static, thông lượng tăng lên \textbf{$41{,}9$--$47{,}2$ FPS} (khoảng $7{,}6$--$8{,}7\times$). Mỗi khung hình khi đó chỉ chiếm $21$--$24\%$ ngân sách $100\text{ ms}$ và mức sử dụng CPU giảm từ khoảng $80\%$ xuống $60\%$. RAM đỉnh của tiến trình thiết bị biên vào khoảng $423$--$428\text{ MB}$ ở cả hai cấu hình, trong đó phần lớn là thư viện (PyTorch, Ultralytics, OpenCV) chứ không phải mô hình. Tổng dung lượng lưu trữ của ba mô hình là $3{,}55\text{ MB}$ với cấu hình hiện tại và $3{,}74\text{ MB}$ nếu dùng bản static.
+
+\paragraph{Tranh chấp CPU giữa các phiên suy luận.} Trong quá trình đo, chúng tôi nhận thấy Stage~1 chạy chậm hơn đáng kể khi nằm trong chuỗi so với khi chạy riêng: bản static mất khoảng $50$--$60\text{ ms}$ trong chuỗi so với $10\text{ ms}$ khi chạy riêng, khiến toàn hệ thống chỉ đạt $14{,}4$--$18{,}5$ FPS. Nguyên nhân là phiên ONNX Runtime của Stage~0 dùng cấu hình mặc định. Sau mỗi lần suy luận, các luồng của phiên này tiếp tục quay vòng chờ việc (\emph{spin-wait}) và chiếm CPU của Stage~1 chạy ngay sau đó. Thí nghiệm cô lập xác nhận nguyên nhân này: Stage~1 mất $10{,}2\text{ ms}$ khi chạy một mình, $53{,}8\text{ ms}$ khi Stage~0 chạy trước với cấu hình mặc định, và $14{,}3\text{ ms}$ khi Stage~0 dùng một luồng và tắt spin-wait. Sau khi tắt spin-wait cho phiên của Stage~0 và Stage~2, Stage~1 trong chuỗi giảm còn $18$--$20\text{ ms}$. Thay đổi này không ảnh hưởng đến kết quả dự đoán, còn độ trễ của Stage~0 chỉ tăng từ khoảng $0{,}5$ lên $1{,}1\text{ ms}$.
+
+% =====================================================================
+\section{Đánh giá kết quả}\label{sec:res_eval}
+% =====================================================================
+
+Đối chiếu với các câu hỏi nghiên cứu ở Chương~\ref{ch:intro}:
+
+\begin{itemize}
+    \item \textbf{RQ1 -- Đáp ứng thời gian thực.} Cấu hình đang triển khai \emph{không} đáp ứng yêu cầu $10\text{ Hz}$ trên CPU thử nghiệm ($5{,}4$--$5{,}5$ FPS). Với Stage~1 lượng tử hóa tĩnh và cấu hình luồng phù hợp, hệ thống đạt $41{,}9$--$47{,}2$ FPS và còn dư hơn $75\%$ ngân sách thời gian cho các tác vụ mã hóa video, gửi cảnh báo và truyền dữ liệu. Câu trả lời cho RQ1 vì vậy là \emph{có}, với điều kiện thay đổi phương pháp lượng tử hóa của Stage~1.
+    \item \textbf{RQ2 -- Ảnh hưởng của tối ưu hóa.} Lượng tử hóa INT8 giảm kích thước Stage~1 khoảng $1{,}8$--$1{,}9\times$. Tuy nhiên, \emph{loại} lượng tử hóa quyết định tác động lên tốc độ: lượng tử hóa động làm chậm $8{,}8\times$, trong khi lượng tử hóa tĩnh tăng tốc $2{,}3\times$ so với FP32. Trên mô hình gốc của Ultralytics, lượng tử hóa động chỉ làm mAP@50:95 giảm từ $0{,}353$ xuống $0{,}325$. Lượng tử hóa không làm giảm đáng kể RAM khi chạy.
+    \item \textbf{RQ3 -- Giảm báo động giả.} Trên tập kiểm thử của Stage~2, hệ thống không có báo động giả nào. Thí nghiệm bỏ hệ số tư thế cho thấy thành phần hậu xử lý này loại bỏ toàn bộ $67$ báo động giả mà riêng mạng 1D-CNN sinh ra.
+\end{itemize}
+
+Về các tiêu chí đo lường định lượng, hệ thống được đánh giá đầy đủ trên bốn nhóm chỉ số: độ trễ và thông lượng (p50, p95, FPS ở mức mô hình và toàn chuỗi), kích thước mô hình trước và sau tối ưu, độ chính xác (Accuracy, Precision, Recall, F1, loss, mAP), và mức chiếm dụng bộ nhớ (RAM của từng mô hình, RAM đỉnh của tiến trình, dung lượng lưu trữ).
+
+% =====================================================================
+\section{Thảo luận}\label{sec:res_discussion}
+% =====================================================================
+
+\paragraph{Vì sao lượng tử hóa động làm chậm mô hình tích chập.} Lượng tử hóa động trong ONNX Runtime chỉ lượng tử hóa trọng số trước, còn kích hoạt được lượng tử hóa lúc chạy. Với mạng tích chập, mỗi lớp \texttt{Conv} được thay bằng chuỗi \texttt{DynamicQuantizeLinear} $\rightarrow$ \texttt{ConvInteger} $\rightarrow$ chuyển kiểu và nhân hệ số. Toán tử \texttt{ConvInteger} không có hạt nhân tối ưu trên CPU như \texttt{Conv} số thực, đồng thời mỗi lớp phải tính lại thang đo của kích hoạt trên từng khung hình. Với YOLOv8n-Pose gồm $73$ lớp tích chập, các chi phí này cộng dồn và làm mô hình chậm hơn bản FP32 một bậc độ lớn. Lượng tử hóa động vốn phù hợp với các mô hình chủ yếu gồm lớp tuyến tính như Transformer hoặc LSTM. Lượng tử hóa tĩnh dạng QDQ, ngược lại, cố định thang đo bằng dữ liệu hiệu chỉnh, cho phép ONNX Runtime hợp nhất các cặp lượng tử hóa--giải lượng tử hóa vào toán tử tích chập số nguyên đã tối ưu. Vì vậy, đây mới là lựa chọn phù hợp cho mạng tích chập trên CPU.
+
+\paragraph{Độ chính xác của Stage~1.} Mô hình đang triển khai có mAP@50:95 thấp ($0{,}151$) chủ yếu do quá trình tinh chỉnh trước đó, không phải do lượng tử hóa. Siêu tham số lưu trong checkpoint cho thấy mô hình được huấn luyện lại 100 epoch với AdamW, tốc độ học $0{,}01$ và tốc độ học khởi động của bias là $0{,}1$. Đây là những giá trị lớn khi tinh chỉnh từ một mô hình đã huấn luyện sẵn. Thí nghiệm của chúng tôi cho thấy cấu hình tương tự làm mô hình suy giảm nghiêm trọng ngay từ những epoch đầu. Hướng xử lý là thay mô hình đang triển khai bằng mô hình gốc của Ultralytics hoặc mô hình chưng cất từ ViTPose (Chương~\ref{ch:implementation}), rồi áp dụng cùng quy trình lượng tử hóa tĩnh. Do Stage~2 học trên chuỗi keypoint do Stage~1 sinh ra, mọi thay đổi ở Stage~1 đều đòi hỏi huấn luyện lại Stage~2.
+
+\paragraph{Giới hạn của các phép đánh giá.}
+\begin{itemize}
+    \item \textbf{Stage~2 có nguy cơ rò rỉ dữ liệu.} Các cửa sổ 30 khung hình được cắt chồng lấn từ cùng một video rồi mới chia ngẫu nhiên thành tập huấn luyện và kiểm thử. Vì vậy, tập kiểm thử có thể chứa các cửa sổ gần giống hệt cửa sổ huấn luyện, và kết quả $100\%$ có khả năng đánh giá quá cao năng lực tổng quát hóa. Cần chia dữ liệu theo video hoặc theo người để có kết luận chắc chắn.
+    \item \textbf{Mẫu âm của Stage~0 còn ít và là ảnh ghép.} $42$ ảnh phòng trống được ghép từ nền của các video có người, nên chưa phản ánh đầy đủ các điều kiện thực tế như thay đổi ánh sáng hay đồ vật dịch chuyển.
+    \item \textbf{Độ trung thành không thay thế mAP.} Bảng~\ref{tab:bench_pose_fidelity} chỉ đo mức độ giống với FP32 trên dữ liệu UR Fall. mAP trên COCO của bản static cần được đo bổ sung trước khi triển khai.
+    \item \textbf{Đầu vào của video UR Fall.} Mỗi khung hình UR Fall ghép ảnh độ sâu và ảnh màu cạnh nhau, và chuỗi suy luận đưa nguyên khung vào mô hình. Vì vậy Stage~1 phát hiện thêm ``người'' trong nửa ảnh độ sâu, làm số người trung bình trên \texttt{fall-01} lên tới $3{,}0$ dù video chỉ có một người. Với camera màu thông thường, hiện tượng này không xảy ra.
+    \item \textbf{Biến động giữa các lần đo.} Phép đo trên máy tính xách tay chịu ảnh hưởng của chế độ nguồn và các tiến trình nền. Ví dụ, độ trễ p50 của bản ONNX FP32 là $11{,}58\text{ ms}$ ở một lần chạy và $18{,}66\text{ ms}$ ở lần chạy được báo cáo. Thứ tự giữa các biến thể và các chênh lệch lớn (bậc $10\times$) vẫn giữ nguyên qua các lần đo, nhưng các chênh lệch nhỏ dưới $1{,}5\times$ nên được xem là có sai số. Ngoài ra, khi chạy nhanh hơn thời gian thực, Stage~2 không kịp tích lũy đủ 30 mẫu ở $10\text{ Hz}$ trong các video ngắn, nên độ trễ của Stage~2 trong chuỗi được lấy từ phép đo riêng ($0{,}11\text{ ms}$).
+\end{itemize}
+
+\keyidea{\textbf{Kết luận của chương.} Trên CPU, \emph{cách} lượng tử hóa quan trọng không kém \emph{việc} lượng tử hóa: cùng một mô hình YOLOv8n-Pose ở dạng INT8 có thể chậm hơn FP32 $8{,}8\times$ (lượng tử hóa động) hoặc nhanh hơn $2{,}3\times$ (lượng tử hóa tĩnh QDQ). Kết hợp với việc cấu hình luồng của ONNX Runtime, hệ thống ba tầng đạt $41{,}9$--$47{,}2$ FPS với tổng dung lượng mô hình $3{,}74\text{ MB}$, vượt yêu cầu $10\text{ Hz}$ nhiều lần.}
+
+% =====================================================================
+
+% =====================================================================
+\chapter{Kết luận và hướng phát triển}\label{ch:conclusion}
+% =====================================================================
+
+\section{Kết luận}
+
+Đề tài đã xây dựng được một hệ thống phát hiện té ngã đa người theo thời gian thực chạy hoàn toàn trên CPU, gồm đầy đủ các thành phần từ suy luận tại biên, truyền và lưu trữ dữ liệu đến giao diện vận hành và giám sát. Các kết quả chính, đối chiếu với câu hỏi nghiên cứu ở Chương~\ref{ch:intro}:
+
+\begin{itemize}
+  \item \textbf{RQ1 -- Đáp ứng thời gian thực.} Khi có người, ba Stage mất tổng cộng $15{,}799\text{ ms}$ mỗi khung hình ($\sim 63{,}3\text{ FPS}$), chiếm khoảng $15{,}8\%$ chu kỳ $100\text{ ms}$; khi phòng trống, Stage~0 chỉ mất $0{,}457\text{ ms}$ và thoát sớm, tiết kiệm $97{,}6\%$ CPU (Bảng~\ref{tab:end_to_end_summary}).
+  \item \textbf{RQ2 -- Ảnh hưởng của tối ưu hóa.} Tổng dung lượng ba mô hình giảm từ $6{,}974\text{ MB}$ xuống $3{,}545\text{ MB}$ ($49{,}2\%$, $1{,}97\times$). Chất lượng gần như không đổi: Pose mAP@50 là $80{,}69\% \rightarrow 80{,}66\%$, và các chỉ số phân loại của Stage~2 hoàn toàn trùng giữa bản FP32 và INT8.
+  \item \textbf{RQ3 -- Giảm báo động giả.} Trên tập kiểm thử chuẩn, Stage~2 đạt Accuracy $99{,}90\%$, Precision $100{,}00\%$, Recall $99{,}74\%$ và F1 $99{,}87\%$. Trên tập có mẫu khó, F1 vẫn đạt $96{,}54\%$ với Recall $99{,}89\%$, nhờ hệ số tư thế và bộ lọc chống nhiễu $3/5$.
+  \item \textbf{RQ4 -- Hạ tầng thời gian thực.} Hệ thống tách biệt thiết bị biên và máy chủ trung tâm, dùng WebSocket cho video và số đo, Kafka cho cảnh báo, PostgreSQL và kho đối tượng cho lưu trữ, cùng Prometheus và Grafana để giám sát.
+\end{itemize}
+
+\keyidea{\textbf{Kết luận chung.} Có thể đưa bài toán phát hiện té ngã bằng học sâu xuống thiết bị biên chỉ dùng CPU nhờ chuỗi suy luận nhiều tầng và tối ưu hóa INT8: độ trễ khoảng $15{,}8\text{ ms}$ mỗi khung hình, thấp hơn nhiều so với ngân sách $100\text{ ms}$, trong khi chất lượng phát hiện được giữ nguyên sau khi nén.}
+
+Giao diện vận hành cho phép giám sát trực tiếp với khung xương, nhận cảnh báo, phân loại sự cố (té ngã thật hay báo động giả), xem thống kê và kiểm tra tình trạng toàn chuỗi, giúp hệ thống đủ điều kiện chạy end-to-end chứ không dừng ở mô hình.
+
+\section{Hạn chế và hướng phát triển}
+
+\subsection{Hạn chế}
+\begin{itemize}
+  \item \textbf{Dữ liệu:} UR Fall và Le2i có quy mô nhỏ và phần lớn là té ngã diễn lại trong môi trường có kiểm soát. Kết quả rất cao trên tập kiểm thử chuẩn có thể chưa phản ánh hiệu năng trong bối cảnh mới (ánh sáng yếu, góc camera lạ, nhiều đồ vật che khuất), cần đánh giá thêm trên dữ liệu độc lập.
+  \item \textbf{Báo động giả với mẫu khó:} khi thêm mẫu cúi người, ngồi xổm và tự nằm xuống, Precision giảm từ $100{,}00\%$ xuống $93{,}41\%$. Nghĩa là vẫn còn báo động giả ở các hành vi giống té ngã.
+  \item \textbf{Phụ thuộc khung xương:} chất lượng phát hiện phụ thuộc vào độ chính xác của ước lượng tư thế; khi khớp xương bị che khuất hoặc sai lệch, điểm số ở Stage~2 cũng sai theo.
+  \item \textbf{Quy tắc đặt thủ công:} hệ số tư thế và các ngưỡng ($\tau_{\text{gate}}$, $\tau_{\text{fall}}$, bộ lọc $3/5$) được chọn theo thực nghiệm trên tập dữ liệu hiện có, chưa được tối ưu tự động trên dữ liệu lớn.
+  \item \textbf{Phạm vi triển khai:} hệ thống mới thử với một camera, chưa được kiểm chứng trong môi trường chăm sóc thực tế; kênh cảnh báo hiện giới hạn ở còi tại chỗ và giao diện web.
+  \item \textbf{Chưa đo đầy đủ tài nguyên:} báo cáo chưa có số đo RAM tiêu thụ và số phép tính (FLOPs) của từng mô hình, và chưa có số đo độ trễ đầu-cuối trên thiết bị biên thật.
+  \item \textbf{Độ sẵn sàng của hạ tầng:} cấu hình hiện tại dùng một nút cho từng dịch vụ (Kafka, cơ sở dữ liệu), chưa có cơ chế chịu lỗi.
+\end{itemize}
+
+\subsection{Hướng phát triển}
+\begin{enumerate}
+  \item \textbf{Mở rộng dữ liệu và thích nghi miền:} thu thập thêm dữ liệu ở nhiều bối cảnh, bổ sung tăng cường dữ liệu và thích nghi miền; đánh giá trên tập dữ liệu độc lập.
+  \item \textbf{Vòng học từ phản hồi:} dùng nhãn ``té ngã thật'' và ``báo động giả'' mà người trực đã phân loại trên giao diện để huấn luyện lại hoặc hiệu chỉnh ngưỡng, giảm dần báo động giả theo thời gian.
+  \item \textbf{Phát hiện bất thường bổ trợ:} kết hợp mô hình không giám sát (ví dụ bộ tự mã hóa chỉ học chuyển động bình thường) để bắt các kiểu ngã chưa xuất hiện trong dữ liệu huấn luyện.
+  \item \textbf{Nhiều camera và nhận dạng lại người:} ghép nhiều góc nhìn để giảm che khuất và theo dõi người xuyên suốt nhiều phòng.
+  \item \textbf{Nén và triển khai sâu hơn:} thử huấn luyện nhận biết lượng tử hóa (QAT), triển khai trên phần cứng nhúng có bộ tăng tốc (Jetson, Raspberry Pi), đo điện năng, RAM và độ ổn định khi chạy dài ngày.
+  \item \textbf{Kết hợp đa cảm biến:} bổ sung cảm biến đeo, radar hoặc cảm biến môi trường để xác nhận chéo và giảm bỏ sót.
+  \item \textbf{Cảnh báo và quyền riêng tư:} bổ sung thông báo đẩy (tin nhắn, ứng dụng nhắn tin), làm mờ khuôn mặt trong ảnh hiện trường và phân quyền người dùng.
+  \item \textbf{Hạ tầng chịu lỗi:} triển khai Kafka và cơ sở dữ liệu theo cụm, đóng gói bằng Kubernetes và đặt cảnh báo tự động trên Grafana khi thiết bị biên mất kết nối.
+\end{enumerate}
+
+
+% ============================ PHỤ LỤC ==============================
+\appendix
+\chapter{Nội dung bổ sung}\label{app:additional}
+[Đưa vào đây tài liệu, bảng biểu, mã nguồn hoặc chứng minh dài cần thiết.]
+
+% ====================== TÀI LIỆU THAM KHẢO =========================
+\begin{thebibliography}{99}
+\raggedright
+\addcontentsline{toc}{chapter}{Tài liệu tham khảo}
+\bibitem{refwho} World Health Organization, ``Falls -- Fact sheet,'' 2021. \url{https://www.who.int/news-room/fact-sheets/detail/falls}
+\bibitem{refmubashir} M.~Mubashir, L.~Shao, L.~Seed, ``A survey on fall detection: Principles and approaches,'' \textit{Neurocomputing}, vol.~100, pp.~144--152, 2013.
+\bibitem{refigual} R.~Igual, C.~Medrano, I.~Plaza, ``Challenges, issues and trends in fall detection systems,'' \textit{BioMedical Engineering OnLine}, vol.~12, art.~66, 2013.
+\bibitem{refbourke} A.~K.~Bourke, J.~V.~O'Brien, G.~M.~Lyons, ``Evaluation of a threshold-based tri-axial accelerometer fall detection algorithm,'' \textit{Gait \& Posture}, vol.~26, no.~2, pp.~194--199, 2007.
+\bibitem{refurfd} B.~Kwolek, M.~Kepski, ``Human fall detection on embedded platform using depth maps and wireless accelerometer,'' \textit{Computer Methods and Programs in Biomedicine}, vol.~117, no.~3, pp.~489--501, 2014. \url{https://fenix.ur.edu.pl/~mkepski/ds/uf.html}
+\bibitem{reflei} I.~Charfi, J.~Mitéran, J.~Dubois, M.~Atri, R.~Tourki, ``Optimized spatio-temporal descriptors for real-time fall detection: comparison of support vector machine and Adaboost-based classification,'' \textit{Journal of Electronic Imaging}, vol.~22, no.~4, 041106, 2013.
+\bibitem{refnunez} A.~Núñez-Marcos, G.~Azkune, I.~Arganda-Carreras, ``Vision-based fall detection with convolutional neural networks,'' \textit{Wireless Communications and Mobile Computing}, vol.~2017, art.~9474806, 2017.
+\bibitem{reflie} W.-N.~Lie, A.~T.~Le, G.-H.~Lin, ``Human fall-down event detection based on 2D skeletons and deep learning approach,'' in \textit{Proc. International Workshop on Advanced Image Technology (IWAIT)}, 2018.
+\bibitem{refchen} W.~Chen, Z.~Jiang, H.~Guo, X.~Ni, ``Fall detection based on key points of human-skeleton using OpenPose,'' \textit{Symmetry}, vol.~12, no.~5, art.~744, 2020.
+\bibitem{refstgcn} S.~Yan, Y.~Xiong, D.~Lin, ``Spatial temporal graph convolutional networks for skeleton-based action recognition,'' in \textit{Proc. AAAI}, 2018. \url{https://arxiv.org/abs/1801.07455}
+\bibitem{refkeskes} O.~Keskes, R.~Noumeur, ``Vision-based fall detection using ST-GCN,'' \textit{IEEE Access}, vol.~9, pp.~28224--28236, 2021.
+\bibitem{refshi} W.~Shi, J.~Cao, Q.~Zhang, Y.~Li, L.~Xu, ``Edge computing: Vision and challenges,'' \textit{IEEE Internet of Things Journal}, vol.~3, no.~5, pp.~637--646, 2016.
+\bibitem{refcoco} T.-Y.~Lin \textit{et al.}, ``Microsoft COCO: Common objects in context,'' in \textit{Proc. ECCV}, 2014. \url{https://arxiv.org/abs/1405.0312}
+\bibitem{refopenpose} Z.~Cao, G.~Hidalgo, T.~Simon, S.-E.~Wei, Y.~Sheikh, ``OpenPose: Realtime multi-person 2D pose estimation using part affinity fields,'' \textit{IEEE TPAMI}, vol.~43, no.~1, pp.~172--186, 2021. \url{https://arxiv.org/abs/1812.08008}
+\bibitem{refvitpose} Y.~Xu, J.~Zhang, Q.~Zhang, D.~Tao, ``ViTPose: Simple vision transformer baselines for human pose estimation,'' in \textit{Proc. NeurIPS}, 2022. \url{https://arxiv.org/abs/2204.12484}
+\bibitem{refyolopose} D.~Maji, S.~Nagori, M.~Mathew, D.~Poddar, ``YOLO-Pose: Enhancing YOLO for multi person pose estimation using object keypoint similarity loss,'' in \textit{Proc. CVPR Workshops}, 2022. \url{https://arxiv.org/abs/2204.06806}
+\bibitem{refyolov1} J.~Redmon, S.~Divvala, R.~Girshick, A.~Farhadi, ``You only look once: Unified, real-time object detection,'' in \textit{Proc. CVPR}, 2016. \url{https://arxiv.org/abs/1506.02640}
+\bibitem{refyolo} G.~Jocher, A.~Chaurasia, J.~Qiu, ``Ultralytics YOLOv8,'' 2023. \url{https://github.com/ultralytics/ultralytics}
+\bibitem{refmobilenet} A.~G.~Howard \textit{et al.}, ``MobileNets: Efficient convolutional neural networks for mobile vision applications,'' arXiv:1704.04861, 2017. \url{https://arxiv.org/abs/1704.04861}
+\bibitem{refkuhn} H.~W.~Kuhn, ``The Hungarian method for the assignment problem,'' \textit{Naval Research Logistics Quarterly}, vol.~2, no.~1--2, pp.~83--97, 1955.
+\bibitem{refkalman} R.~E.~Kalman, ``A new approach to linear filtering and prediction problems,'' \textit{Journal of Basic Engineering}, vol.~82, no.~1, pp.~35--45, 1960.
+\bibitem{refsort} A.~Bewley, Z.~Ge, L.~Ott, F.~Ramos, B.~Upcroft, ``Simple online and realtime tracking,'' in \textit{Proc. IEEE ICIP}, 2016. \url{https://arxiv.org/abs/1602.00763}
+\bibitem{refbytetrack} Y.~Zhang \textit{et al.}, ``ByteTrack: Multi-object tracking by associating every detection box,'' in \textit{Proc. ECCV}, 2022. \url{https://arxiv.org/abs/2110.06864}
+\bibitem{reflstm} S.~Hochreiter, J.~Schmidhuber, ``Long short-term memory,'' \textit{Neural Computation}, vol.~9, no.~8, pp.~1735--1780, 1997.
+\bibitem{reftcn} S.~Bai, J.~Z.~Kolter, V.~Koltun, ``An empirical evaluation of generic convolutional and recurrent networks for sequence modeling,'' arXiv:1803.01271, 2018. \url{https://arxiv.org/abs/1803.01271}
+\bibitem{refsakurada} M.~Sakurada, T.~Yairi, ``Anomaly detection using autoencoders with nonlinear dimensionality reduction,'' in \textit{Proc. MLSDA Workshop}, 2014.
+\bibitem{refhinton} G.~Hinton, O.~Vinyals, J.~Dean, ``Distilling the knowledge in a neural network,'' arXiv:1503.02531, 2015. \url{https://arxiv.org/abs/1503.02531}
+\bibitem{refhan} S.~Han, H.~Mao, W.~J.~Dally, ``Deep compression: Compressing deep neural networks with pruning, trained quantization and Huffman coding,'' in \textit{Proc. ICLR}, 2016. \url{https://arxiv.org/abs/1510.00149}
+\bibitem{refli} H.~Li, A.~Kadav, I.~Durdanovic, H.~Samet, H.~P.~Graf, ``Pruning filters for efficient ConvNets,'' in \textit{Proc. ICLR}, 2017. \url{https://arxiv.org/abs/1608.08710}
+\bibitem{refjacob} B.~Jacob \textit{et al.}, ``Quantization and training of neural networks for efficient integer-arithmetic-only inference,'' in \textit{Proc. CVPR}, 2018. \url{https://arxiv.org/abs/1712.05877}
+\bibitem{refkrishna} R.~Krishnamoorthi, ``Quantizing deep convolutional networks for efficient inference: A whitepaper,'' arXiv:1806.08342, 2018. \url{https://arxiv.org/abs/1806.08342}
+\bibitem{refonnx} ONNX Runtime developers, ``ONNX Runtime: Cross-platform, high performance ML inferencing and training accelerator,'' 2021. \url{https://onnxruntime.ai}
+\bibitem{refkafka} J.~Kreps, N.~Narkhede, J.~Rao, ``Kafka: A distributed messaging system for log processing,'' in \textit{Proc. NetDB Workshop}, 2011.
+\bibitem{refwebsocket} I.~Fette, A.~Melnikov, ``The WebSocket Protocol,'' RFC 6455, IETF, 2011. \url{https://www.rfc-editor.org/rfc/rfc6455}
+\end{thebibliography}
+
+\end{document}

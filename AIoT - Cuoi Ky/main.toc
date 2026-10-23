@@ -1,0 +1,95 @@
+\xpg@aux {}{vietnamese}
+\contentsline {chapter}{\numberline {1}Mở đầu}{1}{chapter.1}%
+\contentsline {section}{\numberline {1.1}Bối cảnh và lý do chọn đề tài}{1}{section.1.1}%
+\contentsline {subsection}{\numberline {1.1.1}Các thách thức kỹ thuật}{1}{subsection.1.1.1}%
+\contentsline {section}{\numberline {1.2}Mục tiêu và câu hỏi nghiên cứu}{1}{section.1.2}%
+\contentsline {section}{\numberline {1.3}Phạm vi và đối tượng}{2}{section.1.3}%
+\contentsline {section}{\numberline {1.4}Phương pháp thực hiện}{3}{section.1.4}%
+\contentsline {section}{\numberline {1.5}Cấu trúc báo cáo}{3}{section.1.5}%
+\contentsline {chapter}{\numberline {2}Cơ sở lý thuyết và nghiên cứu liên quan}{4}{chapter.2}%
+\contentsline {section}{\numberline {2.1}Các khái niệm nền tảng}{4}{section.2.1}%
+\contentsline {subsection}{\numberline {2.1.1}Té ngã và bài toán phát hiện té ngã}{4}{subsection.2.1.1}%
+\contentsline {subsection}{\numberline {2.1.2}AIoT và điện toán biên}{4}{subsection.2.1.2}%
+\contentsline {subsection}{\numberline {2.1.3}Ước lượng tư thế người và biểu diễn khung xương}{5}{subsection.2.1.3}%
+\contentsline {subsection}{\numberline {2.1.4}Theo dõi đa đối tượng}{6}{subsection.2.1.4}%
+\contentsline {subsection}{\numberline {2.1.5}Phát hiện bất thường và phân loại có giám sát}{6}{subsection.2.1.5}%
+\contentsline {subsection}{\numberline {2.1.6}Các chỉ số đánh giá}{7}{subsection.2.1.6}%
+\contentsline {paragraph}{Phân loại nhị phân.}{7}{paragraph*.9}%
+\contentsline {paragraph}{Ước lượng tư thế.}{7}{paragraph*.10}%
+\contentsline {paragraph}{Hiệu năng tính toán.}{7}{paragraph*.11}%
+\contentsline {section}{\numberline {2.2}Cơ sở lý thuyết}{7}{section.2.2}%
+\contentsline {subsection}{\numberline {2.2.1}Mạng nơ-ron tích chập và tích chập tách được theo chiều sâu}{7}{subsection.2.2.1}%
+\contentsline {subsection}{\numberline {2.2.2}YOLOv8-Pose: ước lượng tư thế một giai đoạn}{8}{subsection.2.2.2}%
+\contentsline {subsection}{\numberline {2.2.3}Ghép cặp Hungarian và thuật toán ByteTrack}{9}{subsection.2.2.3}%
+\contentsline {paragraph}{Bài toán gán.}{9}{paragraph*.12}%
+\contentsline {paragraph}{SORT và ByteTrack.}{9}{paragraph*.13}%
+\contentsline {paragraph}{Chi phí ghép cặp cho khung xương.}{9}{paragraph*.14}%
+\contentsline {subsection}{\numberline {2.2.4}Tiền xử lý và chuẩn hóa chuỗi khung xương}{9}{subsection.2.2.4}%
+\contentsline {paragraph}{Cửa sổ trượt và lấy mẫu theo thời gian.}{10}{paragraph*.17}%
+\contentsline {subsection}{\numberline {2.2.5}Mạng tích chập 1D cho chuỗi thời gian}{11}{subsection.2.2.5}%
+\contentsline {paragraph}{Hàm mất mát.}{11}{paragraph*.18}%
+\contentsline {paragraph}{AutoEncoder và sai số tái tạo.}{11}{paragraph*.19}%
+\contentsline {subsection}{\numberline {2.2.6}Hậu xử lý: hệ số tư thế và bộ lọc chống nhiễu}{11}{subsection.2.2.6}%
+\contentsline {paragraph}{Ràng buộc sinh cơ học.}{11}{paragraph*.20}%
+\contentsline {paragraph}{Bộ lọc chống nhiễu $k$ trên $n$.}{12}{paragraph*.21}%
+\contentsline {subsection}{\numberline {2.2.7}Các kỹ thuật nén mô hình}{12}{subsection.2.2.7}%
+\contentsline {subsubsection}{Chưng cất tri thức}{12}{subsubsection*.22}%
+\contentsline {subsubsection}{Cắt tỉa}{12}{subsubsection*.23}%
+\contentsline {subsubsection}{Gộp BatchNorm vào tích chập}{12}{subsubsection*.24}%
+\contentsline {subsubsection}{Lượng tử hóa INT8}{13}{subsubsection*.25}%
+\contentsline {subsection}{\numberline {2.2.8}ONNX và ONNX Runtime}{14}{subsection.2.2.8}%
+\contentsline {subsection}{\numberline {2.2.9}Hạ tầng truyền dữ liệu thời gian thực}{14}{subsection.2.2.9}%
+\contentsline {section}{\numberline {2.3}Các công trình liên quan}{14}{section.2.3}%
+\contentsline {subsection}{\numberline {2.3.1}Phương pháp dựa trên thiết bị đeo}{14}{subsection.2.3.1}%
+\contentsline {subsection}{\numberline {2.3.2}Phương pháp dựa trên cảm biến môi trường}{15}{subsection.2.3.2}%
+\contentsline {subsection}{\numberline {2.3.3}Phương pháp dựa trên thị giác máy tính}{15}{subsection.2.3.3}%
+\contentsline {paragraph}{Đặc trưng thiết kế thủ công.}{15}{paragraph*.27}%
+\contentsline {paragraph}{Học sâu trên ảnh RGB.}{15}{paragraph*.28}%
+\contentsline {paragraph}{Học sâu trên khung xương.}{15}{paragraph*.29}%
+\contentsline {paragraph}{Phát hiện bất thường không giám sát.}{15}{paragraph*.30}%
+\contentsline {subsection}{\numberline {2.3.4}Nén mô hình cho thiết bị biên}{15}{subsection.2.3.4}%
+\contentsline {subsection}{\numberline {2.3.5}So sánh và vị trí của đề tài}{16}{subsection.2.3.5}%
+\contentsline {chapter}{\numberline {3}Phương pháp và thiết kế}{17}{chapter.3}%
+\contentsline {section}{\numberline {3.1}Yêu cầu và tiêu chí}{17}{section.3.1}%
+\contentsline {section}{\numberline {3.2}Phương pháp đề xuất}{17}{section.3.2}%
+\contentsline {section}{\numberline {3.3}Thiết kế thực hiện}{17}{section.3.3}%
+\contentsline {chapter}{\numberline {4}Xây dựng \& Tối ưu hóa mô hình AI}{18}{chapter.4}%
+\contentsline {section}{\numberline {4.1}Tổng quan về các model}{18}{section.4.1}%
+\contentsline {subsection}{\numberline {4.1.1}Động lực}{18}{subsection.4.1.1}%
+\contentsline {subsection}{\numberline {4.1.2}Pipeline }{18}{subsection.4.1.2}%
+\contentsline {section}{\numberline {4.2}Human Classification}{19}{section.4.2}%
+\contentsline {subsection}{\numberline {4.2.1}Kiến trúc mạng và Quantization}{19}{subsection.4.2.1}%
+\contentsline {subsection}{\numberline {4.2.2}Kết quả đánh giá thực nghiệm}{20}{subsection.4.2.2}%
+\contentsline {subsection}{\numberline {4.2.3}Phân tích và Nhận xét}{21}{subsection.4.2.3}%
+\contentsline {section}{\numberline {4.3}Pose Estimation}{21}{section.4.3}%
+\contentsline {subsection}{\numberline {4.3.1}Kiến trúc mạng và Quy trình tối ưu hóa}{21}{subsection.4.3.1}%
+\contentsline {subsection}{\numberline {4.3.2}Kết quả đánh giá thực nghiệm}{22}{subsection.4.3.2}%
+\contentsline {subsection}{\numberline {4.3.3}Phân tích và Nhận xét}{23}{subsection.4.3.3}%
+\contentsline {section}{\numberline {4.4}Anomaly Detection}{23}{section.4.4}%
+\contentsline {subsection}{\numberline {4.4.1}Kiến trúc mạng và Quy trình Quantization}{23}{subsection.4.4.1}%
+\contentsline {subsection}{\numberline {4.4.2}Kết quả đánh giá thực nghiệm}{23}{subsection.4.4.2}%
+\contentsline {subsection}{\numberline {4.4.3}Phân tích và Nhận xét}{25}{subsection.4.4.3}%
+\contentsline {section}{\numberline {4.5}Tổng kết}{25}{section.4.5}%
+\contentsline {chapter}{\numberline {5}Kết quả và đánh giá}{26}{chapter.5}%
+\contentsline {section}{\numberline {5.1}Môi trường và giao thức đo}{26}{section.5.1}%
+\contentsline {subsection}{\numberline {5.1.1}Môi trường thực nghiệm}{26}{subsection.5.1.1}%
+\contentsline {subsection}{\numberline {5.1.2}Giao thức đo}{26}{subsection.5.1.2}%
+\contentsline {subsection}{\numberline {5.1.3}Dữ liệu đánh giá}{27}{subsection.5.1.3}%
+\contentsline {section}{\numberline {5.2}Kết quả trên từng mô hình}{27}{section.5.2}%
+\contentsline {subsection}{\numberline {5.2.1}Stage 1 -- YOLOv8n-Pose: trước và sau tối ưu}{27}{subsection.5.2.1}%
+\contentsline {subsection}{\numberline {5.2.2}Stage 0 -- Person Presence Gate}{29}{subsection.5.2.2}%
+\contentsline {subsection}{\numberline {5.2.3}Stage 2 -- Supervised 1D-CNN Fall Classifier}{30}{subsection.5.2.3}%
+\contentsline {section}{\numberline {5.3}Kết quả toàn bộ chuỗi suy luận}{30}{section.5.3}%
+\contentsline {paragraph}{Tranh chấp CPU giữa các phiên suy luận.}{31}{paragraph*.48}%
+\contentsline {section}{\numberline {5.4}Đánh giá kết quả}{31}{section.5.4}%
+\contentsline {section}{\numberline {5.5}Thảo luận}{32}{section.5.5}%
+\contentsline {paragraph}{Vì sao lượng tử hóa động làm chậm mô hình tích chập.}{32}{paragraph*.49}%
+\contentsline {paragraph}{Độ chính xác của Stage~1.}{32}{paragraph*.50}%
+\contentsline {paragraph}{Giới hạn của các phép đánh giá.}{32}{paragraph*.51}%
+\contentsline {chapter}{\numberline {6}Kết luận và hướng phát triển}{34}{chapter.6}%
+\contentsline {section}{\numberline {6.1}Kết luận}{34}{section.6.1}%
+\contentsline {section}{\numberline {6.2}Hạn chế và hướng phát triển}{34}{section.6.2}%
+\contentsline {subsection}{\numberline {6.2.1}Hạn chế}{34}{subsection.6.2.1}%
+\contentsline {subsection}{\numberline {6.2.2}Hướng phát triển}{35}{subsection.6.2.2}%
+\contentsline {chapter}{\numberline {A}Nội dung bổ sung}{36}{appendix.A}%
+\contentsline {chapter}{Tài liệu tham khảo}{37}{appendix*.52}%

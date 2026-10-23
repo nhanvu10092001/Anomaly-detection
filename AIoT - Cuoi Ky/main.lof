@@ -1,0 +1,17 @@
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {1.1}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Tổng quan chuỗi suy luận AI ba tầng trên thiết bị biên.}}{3}{figure.caption.5}%
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {2.1}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Bốn pha của một cú ngã theo độ cao tâm vai. Một khung hình đơn lẻ ở Pha~3 không phân biệt được với việc chủ động nằm nghỉ; cần quan sát cả quá trình chuyển từ Pha~1 sang Pha~3.}}{5}{figure.caption.7}%
+\contentsline {figure}{\numberline {2.2}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Ghép cặp hai vòng của ByteTrack: phát hiện có điểm thấp (thường là người đang ngã hoặc bị che khuất) vẫn được dùng ở vòng 2 để giữ định danh.}}{10}{figure.caption.15}%
+\contentsline {figure}{\numberline {2.3}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces (a) 17 khớp xương COCO, tâm hông $\mathbf {h}$, tâm vai $\mathbf {s}$ và chiều dài thân $L$. (b), (c) Sau chuẩn hóa, mọi khung xương có gốc tại tâm hông và tỉ lệ theo $L$: khi đứng, trục thân hướng thẳng đứng ($\tilde y_{\text {vai}} \approx -1$); khi nằm, trục thân gần nằm ngang.}}{10}{figure.caption.16}%
+\contentsline {figure}{\numberline {2.4}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Lượng tử hóa affine~\eqref {eq:quant}: đoạn số thực $[r_{\min }, r_{\max }]$ được chia đều thành $256$ mức số nguyên với bước $S$; số thực $0$ ứng với điểm không $Z$. Sai số làm tròn không vượt quá $S/2$.}}{13}{figure.caption.26}%
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {4.1}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Biểu đồ so sánh hai model trước và sau khi quantization}}{21}{figure.caption.34}%
+\contentsline {figure}{\numberline {4.2}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Evaluation YOLOv8n-Pose Default \& Quantized}}{22}{figure.caption.36}%
+\contentsline {figure}{\numberline {4.3}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Biểu đồ đánh giá mô hình \textbf {Stage 2: 1D-CNN Fall Classifier} giữa bản \textbf {Default \texttt {.pt} (FP32)} và bản \textbf {Quantized \texttt {.onnx} (INT8)}: (a) Độ chính xác trên tập kiểm thử chuẩn; (b) Độ chính xác trên tập kiểm thử mở rộng Hard-Negative; (c) Dung lượng lưu trữ (KB); và (d) Độ trễ suy luận trên CPU (ms/window).}}{24}{figure.caption.38}%
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {5.1}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces So sánh Stage~1 ở bốn dạng: kích thước tệp, độ trễ p50 (vạch thể hiện p95) và RAM tăng thêm khi chạy mô hình.}}{28}{figure.caption.41}%
+\contentsline {figure}{\numberline {5.2}{\ignorespaces \xpg@aux {}{vietnamese}\ignorespaces Độ chính xác của Stage~0, Stage~2 và độ trễ mỗi khung hình của toàn bộ chuỗi suy luận với hai phiên bản Stage~1; vạch đứt là ngân sách $100\text { ms}$ của chu kỳ $10\text { Hz}$.}}{30}{figure.caption.47}%
+\addvspace {10\p@ }
+\addvspace {10\p@ }
