@@ -60,7 +60,7 @@ Bảng~\ref{tab:pipeline_overview} Tóm tắt các model sử dụng
 \renewcommand{\arraystretch}{1.15}
 \setlength{\tabcolsep}{3pt}
 \resizebox{0.95\textwidth}{!}{%
-\begin{tabular}{llllrr}
+\begin{tabular}{llllr}
 \toprule
 \textbf{Giai đoạn} & \textbf{Tên mô hình} & \textbf{Kích thước Input} & \textbf{Đầu ra (Output)} & \textbf{Dung lượng} \\
 \midrule
@@ -108,7 +108,6 @@ Accuracy (\%) & 94,57 & \textbf{94,67} & $+0,10\%$ \\
 Precision (\%) & 93,99 & \textbf{94,00} & $+0,01\%$ \\
 Recall / Sensitivity (\%) & 95,22 & \textbf{95,43} & $+0,21\%$ \\
 F1-Score (\%) & 94,60 & \textbf{94,71} & $+0,11\%$ \\
-\midrule
 \bottomrule
 \end{tabular}%
 }
@@ -234,7 +233,6 @@ Accuracy (\%) & 98,10 & \textbf{98,10} & $0,00\%$ \\
 Precision (\%) & 93,41 & \textbf{93,41} & $0,00\%$ \\
 Recall / Sensitivity (\%) & 99,89 & \textbf{99,89} & $0,00\%$ \\
 F1-Score (\%) & 96,54 & \textbf{96,54} & $0,00\%$ \\
-\midrule
 \bottomrule
 \end{tabular}%
 }
@@ -276,9 +274,7 @@ Stage 0 -- \texttt{PersonPresenceCNN} & $0,136\text{ MB}$ ($139,56\text{ KB}$) &
 Stage 1 -- \texttt{YOLOv8n-Pose} & $6,490\text{ MB}$ & $3,400\text{ MB}$ & Giảm $47,6\%$ ($1,91\times$) \\
 Stage 2 -- \texttt{Supervised 1D-CNN} & $0,348\text{ MB}$ ($356,01\text{ KB}$) & $0,092\text{ MB}$ ($94,68\text{ KB}$) & Giảm $73,4\%$ ($3,76\times$) \\
 \textbf{Tổng dung lượng toàn bộ 3 mô hình} & \textbf{6,974 MB} & \textbf{3,545 MB} & \textbf{Giảm 49,2\% ($1,97\times$)} \\
-\midrule
 \bottomrule
-\multicolumn{4}{l}{\footnotesize $^*$Khi không có cổng lọc Stage 0 hoặc chạy trực tiếp mô hình ước lượng tư thế FP32 trên mọi khung hình.}
 \end{tabular}%
 }
 \end{table}
