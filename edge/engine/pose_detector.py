@@ -2,7 +2,7 @@ import os
 import time
 import numpy as np
 import cv2
-from ultralytics import YOLO
+import onnxruntime as ort
 
 
 # Bảng màu phân biệt các Track ID khi ở trạng thái NORMAL (BGR)
@@ -77,52 +77,90 @@ class PoseDetector:
             f"({'Quantized INT8 ONNX' if self.is_int8 else 'FP32 ONNX'}) | CPUExecutionProvider | input={self.input_w}x{self.input_h}"
         )
 
+    def _letterbox(self, img: np.ndarray) -> tuple[np.ndarray, float, float, float]:
+        """Resize giữ tỉ lệ + pad màu xám (114) theo chuẩn YOLO."""
+        h0, w0 = img.shape[:2]
+        r = min(self.input_h / h0, self.input_w / w0)
+        new_w, new_h = int(round(w0 * r)), int(round(h0 * r))
+        pad_w, pad_h = (self.input_w - new_w) / 2, (self.input_h - new_h) / 2
+        resized = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+        top, bottom = int(round(pad_h - 0.1)), int(round(pad_h + 0.1))
+        left, right = int(round(pad_w - 0.1)), int(round(pad_w + 0.1))
+        padded = cv2.copyMakeBorder(resized, top, bottom, left, right, cv2.BORDER_CONSTANT, value=(114, 114, 114))
+        return padded, r, float(left), float(top)
+
     def detect_multi(self, frame: np.ndarray) -> tuple[list[dict], float]:
         """
-        Phát hiện tất cả người trong frame ảnh BGR.
+        Phát hiện tất cả người trong frame ảnh BGR bằng ONNX Runtime thuần.
         Trả về: (danh_sách_detections, latency_ms)
         """
         t0 = time.perf_counter()
+
+        img, ratio, pad_x, pad_y = self._letterbox(frame)
+        blob = cv2.cvtColor(img, cv2.COLOR_BGR2RGB).transpose(2, 0, 1)[None].astype(np.float32) / 255.0
+
+        out = self.session.run(None, {self.input_name: np.ascontiguousarray(blob)})[0]
+
+        # YOLOv8-pose output shape: [1, 56, N] -> [N, 56]
+        preds = out[0]
+        if preds.shape[0] == 56 and preds.shape[1] != 56:
+            preds = preds.T
+
+        # Lọc ngưỡng phát hiện ban đầu
         low_conf = min(float(self.conf_thresh), 0.22)
-        results = self.model(
-            frame, verbose=False, device=self.device, conf=low_conf, imgsz=self.imgsz
-        )
+        scores = preds[:, 4]
+        mask = scores > low_conf
+        if not np.any(mask):
+            return [], (time.perf_counter() - t0) * 1000.0
+
+        preds = preds[mask]
+        scores = preds[:, 4]
+
+        # Chuyển toạ độ tâm cx, cy, w, h -> x1, y1, x2, y2 và map về frame gốc
+        cx, cy, bw, bh = preds[:, 0], preds[:, 1], preds[:, 2], preds[:, 3]
+        boxes = np.stack([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], axis=1)
+        boxes[:, [0, 2]] = (boxes[:, [0, 2]] - pad_x) / ratio
+        boxes[:, [1, 3]] = (boxes[:, [1, 3]] - pad_y) / ratio
+
+        h0, w0 = frame.shape[:2]
+        boxes[:, [0, 2]] = boxes[:, [0, 2]].clip(0, w0)
+        boxes[:, [1, 3]] = boxes[:, [1, 3]].clip(0, h0)
+
+        # Scale 17 keypoints (shape: N, 17, 3)
+        kpts = preds[:, 5:].reshape(-1, 17, 3).copy()
+        kpts[..., 0] = (kpts[..., 0] - pad_x) / ratio
+        kpts[..., 1] = (kpts[..., 1] - pad_y) / ratio
+
+        # NMS với OpenCV DNN
+        nms_boxes = [[float(b[0]), float(b[1]), float(b[2] - b[0]), float(b[3] - b[1])] for b in boxes]
+        keep = cv2.dnn.NMSBoxes(nms_boxes, scores.astype(float).tolist(), low_conf, self.iou_thresh)
         latency_ms = (time.perf_counter() - t0) * 1000.0
 
-        if not results or results[0].keypoints is None or len(results[0].keypoints) == 0:
+        if len(keep) == 0:
             return [], latency_ms
 
-        boxes = results[0].boxes
-        if boxes is None or len(boxes) == 0:
-            return [], latency_ms
-
-        kps_all = results[0].keypoints.data.cpu().numpy()  # (N, 17, 3)
-        xyxy_all = boxes.xyxy.cpu().numpy().astype(int)    # (N, 4)
-        conf_boxes = (
-            boxes.conf.cpu().numpy()
-            if hasattr(boxes, "conf") and boxes.conf is not None
-            else None
-        )
+        keep = np.array(keep).flatten()
 
         detections: list[dict] = []
-        num_det = min(len(kps_all), len(xyxy_all))
-        for i in range(num_det):
-            kps_i = kps_all[i]
+        for idx in keep:
+            kps_i = kpts[idx]
             keypoints = kps_i[:, :2].astype(np.float32)
             confs = kps_i[:, 2].astype(np.float32)
-            bbox = xyxy_all[i].tolist()
-            area = max(0, bbox[2] - bbox[0]) * max(0, bbox[3] - bbox[1])
+            b = boxes[idx].astype(int).tolist()
+            area = max(0, b[2] - b[0]) * max(0, b[3] - b[1])
             if area < 200:
                 continue
-            score = float(conf_boxes[i]) if conf_boxes is not None else float(np.mean(confs))
+
+            score = float(scores[idx])
             core_confs = confs[[0, 1, 2, 5, 6, 11, 12]]
             if int(np.sum(confs > 0.22)) < 5 or int(np.sum(core_confs > 0.22)) < 2:
                 if float(np.mean(confs)) < 0.25 or score < 0.25:
                     continue
+
             detections.append({
                 "keypoints": keypoints,
                 "confidences": confs,
-                "bbox": bbox,
+                "bbox": b,
                 "score": score,
             })
 

@@ -148,14 +148,14 @@ export default function PerformancePanel({ telemetry, history, edgeOnline }: Pro
           value={latNow.toFixed(1)}
           unit="ms"
           tone={latTone}
-          sub={`p50 ${m.p50.toFixed(1)} · p95 ${m.p95.toFixed(1)} ms 
+          sub={`p50 ${m.p50.toFixed(1)} · p95 ${m.p95.toFixed(1)} ms`}
         />
         <Card
           title={t('Thông lượng (Throughput)')}
           value={fpsNow.toFixed(1)}
           unit="FPS"
           tone={fpsTone}
-          sub={`${t('trung bình')} ${m.fpsAvg.toFixed(1)} · ${t('thấp nhất')} ${m.fpsMin.toFixed(1)} 
+          sub={`${t('trung bình')} ${m.fpsAvg.toFixed(1)} · ${t('thấp nhất')} ${m.fpsMin.toFixed(1)}`}
         />
         <Card
           title={t('Bộ nhớ RAM (tiến trình Edge)')}

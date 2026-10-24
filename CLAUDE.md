@@ -41,9 +41,8 @@ Hệ thống suy luận cốt lõi (`InferencePipeline` tại [`edge/engine/pipe
 - **Tiền xử lý giải phẫu học & Kiểm tra sinh cơ học (`PosePreprocessor`):**
   - Chuẩn hóa tọa độ tương đối theo tâm hông (`mid_hip`) và chiều dài thân (`torso_size`) về đoạn `[-3.0, +3.0]` tạo vector `34` chiều $\rightarrow$ cửa sổ trượt `[1, 30, 34]`.
   - Kiểm tra sinh cơ học (`compute_upright_posture_factor`) và trạng thái nằm liên tục (`in_sustained_lying`) giúp triệt tiêu cảnh báo giả khi người đứng, đi bộ, ngồi ghế, đứng cúi nhặt đồ hoặc đang nằm rồi di chuyển/lăn qua lăn lại.
-- **Kiến trúc Model Stage 2 ONNX INT8 (Hỗ trợ Hot-Swap qua `ModelManager`):**
-  1. `sdfa_classifier` *(Mặc định — Zahan et al., IEEE TII 2023/2025)*: `edge/assets/checkpoints/sdfa_fall_net_int8.onnx` (113.8 KB, threshold `0.645`).
-  2. `supervised_classifier`: `edge/assets/checkpoints/supervised_classifier_int8.onnx` (113.8 KB, threshold `0.645`).
+- **Kiến trúc Model Stage 2 ONNX INT8 (`ModelManager`):**
+  - `sdfa_classifier` *(Zahan et al., IEEE TII 2023/2025)*: `edge/assets/checkpoints/sdfa_fall_net_int8.onnx` (113.8 KB, threshold `0.645`).
 
 ---
 
