@@ -1,10 +1,10 @@
 """
 Script đánh giá và vẽ biểu đồ Matplotlib (chuẩn LaTeX, không chèn bảng vào ảnh)
-cho 2 mô hình còn lại trong Pipeline:
+cho 2 mô hình phân loại trong Pipeline:
 1. Stage 0: PersonPresenceCNN (Default .pt FP32 vs. Quantized .onnx INT8)
    -> docs/figures/person_gate_compression_evaluation.{pdf,png}
-2. Stage 2: Supervised 1D-CNN Fall Classifier (Default .pt FP32 vs. Quantized .onnx INT8)
-   -> docs/figures/fall_classifier_compression_evaluation.{pdf,png}
+2. Stage 2: SDFA (SGCN + Sep-TCN) Fall Classifier (Default .pt FP32 vs. Quantized .onnx INT8)
+   -> docs/figures/sdfa_classifier_compression_evaluation.pdf
 """
 
 import os
@@ -263,88 +263,18 @@ def plot_stage0_person_gate():
     print("✓ Đã lưu docs/figures/person_gate_compression_evaluation.{pdf,png}")
 
 
-def plot_stage2_supervised_classifier():
-    print("-> Đang tạo biểu đồ Matplotlib cho Stage 2 (Supervised 1D-CNN Classifier)...")
-    fig, axes = plt.subplots(2, 2, figsize=(11.5, 8.2), dpi=300)
-    fig.suptitle(
-        "Stage 2 Supervised 1D-CNN Fall Classifier: Default .pt (FP32) vs. Quantized .onnx (INT8)\n"
-        "(Window T = 30, Features = 34, Evaluated on Standard Test Set & Hard-Negative Stress Test)",
-        y=0.98,
-    )
+def plot_stage2_sdfa_classifier():
+    print("-> Đang tạo biểu đồ Matplotlib cho Stage 2 (SDFA SGCN + Sep-TCN Fall Classifier)...")
+    from ml_pipeline.evaluate_all_models_report import evaluate_stage2_sdfa, plot_stage2_sdfa_pdf
 
-    # (a) Metrics on Standard Test Set
-    ax = axes[0, 0]
-    metrics_lbl = ["Accuracy", "Precision", "Recall", "F1-Score"]
-    fp32_std = [99.90, 100.00, 99.74, 99.87]
-    int8_std = [99.90, 100.00, 99.74, 99.87]
-    x = np.arange(len(metrics_lbl))
-    w = 0.36
-    b1 = ax.bar(x - w/2 - 0.01, fp32_std, w, label="Default .pt (FP32)", color=C_FP32, edgecolor="black", linewidth=0.6)
-    b2 = ax.bar(x + w/2 + 0.01, int8_std, w, label="Quantized .onnx (INT8)", color=C_INT8, edgecolor="black", linewidth=0.6)
-    ax.set_title("(a) Standard Test Set (2,279 Normal / 1,541 Fall)")
-    ax.set_ylabel("Score (%)")
-    ax.set_xticks(x)
-    ax.set_xticklabels(metrics_lbl)
-    ax.set_ylim(95, 101.3)
-    ax.legend(loc="lower right", frameon=True)
-    annotate_grouped_bars(ax, b1, b2, fontsize=7.5)
-
-    # (b) Metrics on Hard-Negative Stress Test
-    ax = axes[0, 1]
-    fp32_hn = [98.10, 93.41, 99.89, 96.54]
-    int8_hn = [98.10, 93.41, 99.89, 96.54]
-    b3 = ax.bar(x - w/2 - 0.01, fp32_hn, w, label="Default .pt (FP32)", color=C_FP32, edgecolor="black", linewidth=0.6)
-    b4 = ax.bar(x + w/2 + 0.01, int8_hn, w, label="Quantized .onnx (INT8)", color=C_INT8, edgecolor="black", linewidth=0.6)
-    ax.set_title("(b) Hard-Negative Stress Test (+350 Bending/Sitting Samples)")
-    ax.set_ylabel("Score (%)")
-    ax.set_xticks(x)
-    ax.set_xticklabels(metrics_lbl)
-    ax.set_ylim(88, 102.0)
-    ax.legend(loc="lower right", frameon=True)
-    annotate_grouped_bars(ax, b3, b4)
-
-    # (c) Model Footprint (KB)
-    ax = axes[1, 0]
-    models_lbl = ["Default .pt\n(FP32)", "Quantized .onnx\n(INT8)"]
-    sizes_kb = [356.01, 94.68]
-    bars_s = ax.bar(models_lbl, sizes_kb, width=0.42, color=[C_FP32, C_INT8], edgecolor="black", linewidth=0.7)
-    ax.set_title("(c) Model Storage Footprint (KB)")
-    ax.set_ylabel("File Size (KB)")
-    ax.set_ylim(0, 430)
-    for b in bars_s:
-        h = b.get_height()
-        ax.annotate(f"{h:.2f} KB", xy=(b.get_x() + b.get_width()/2, h), xytext=(0, 5),
-                    textcoords="offset points", ha="center", va="bottom", fontsize=9.5, fontweight="bold")
-    ax.annotate("-73.4% Size\n(3.76x smaller)", xy=(0.79, 72.0), xytext=(0.43, 265),
-                arrowprops=dict(arrowstyle="->", lw=1.3, color="#B22222"),
-                fontsize=9.2, fontweight="bold", color="#B22222", ha="center",
-                bbox=dict(boxstyle="round,pad=0.3", fc="#FFF5F0", ec="#B22222", lw=0.8))
-
-    # (d) CPU Inference Latency (ms/window)
-    ax = axes[1, 1]
-    lats_ms = [0.149, 0.082]
-    fps_vals = [6698, 12255]
-    bars_l = ax.bar(models_lbl, lats_ms, width=0.42, color=[C_FP32, C_INT8], edgecolor="black", linewidth=0.7)
-    ax.set_title("(d) CPU Inference Latency & Throughput")
-    ax.set_ylabel("Latency (ms / window)")
-    ax.set_ylim(0, 0.20)
-    for idx_b, b in enumerate(bars_l):
-        h = b.get_height()
-        ax.annotate(f"{h:.3f} ms\n({fps_vals[idx_b]:,} FPS)", xy=(b.get_x() + b.get_width()/2, h),
-                    xytext=(0, 5), textcoords="offset points", ha="center", va="bottom", fontsize=9, fontweight="bold")
-    ax.annotate("1.83x Speedup\n(0.00% Accuracy Loss)", xy=(0.79, 0.062), xytext=(0.43, 0.148),
-                arrowprops=dict(arrowstyle="->", lw=1.3, color="#006400"),
-                fontsize=9, fontweight="bold", color="#006400", ha="center",
-                bbox=dict(boxstyle="round,pad=0.3", fc="#F0FFF0", ec="#006400", lw=0.8))
-
-    plt.tight_layout(rect=[0, 0, 1, 0.94])
+    s2_sdfa = evaluate_stage2_sdfa()
     os.makedirs("docs/figures", exist_ok=True)
-    fig.savefig("docs/figures/fall_classifier_compression_evaluation.pdf", bbox_inches="tight")
-    fig.savefig("docs/figures/fall_classifier_compression_evaluation.png", dpi=300, bbox_inches="tight")
-    plt.close(fig)
-    print("✓ Đã lưu docs/figures/fall_classifier_compression_evaluation.{pdf,png}")
+    plot_stage2_sdfa_pdf(s2_sdfa, "docs/figures/sdfa_classifier_compression_evaluation.pdf")
+    if os.path.exists("AIoT - Cuoi Ky"):
+        plot_stage2_sdfa_pdf(s2_sdfa, "AIoT - Cuoi Ky/sdfa_classifier_compression_evaluation.pdf")
+    print("✓ Đã lưu docs/figures/sdfa_classifier_compression_evaluation.pdf")
 
 
 if __name__ == "__main__":
     plot_stage0_person_gate()
-    plot_stage2_supervised_classifier()
+    plot_stage2_sdfa_classifier()

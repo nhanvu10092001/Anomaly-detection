@@ -203,7 +203,7 @@ def extract_video_rich_records_by_track(
 class Model2Scorer:
     def __init__(self):
         self.sup_sess = None
-        sup_path = "edge/assets/checkpoints/supervised_classifier_int8.onnx"
+        sup_path = "edge/assets/checkpoints/sdfa_fall_net_int8.onnx"
         if os.path.exists(sup_path):
             try:
                 self.sup_sess = ort.InferenceSession(sup_path, providers=["CPUExecutionProvider"])
@@ -528,7 +528,7 @@ def render_composite_frame(
     )
 
     if fall_prob is not None:
-        score_str = f"1D-CNN Prob: {fall_prob:.3f}"
+        score_str = f"SDFA Prob: {fall_prob:.3f}"
         score_color = (80, 120, 255) if fall_prob >= 0.5 else (100, 240, 150)
         cv2.putText(
             right_panel,
@@ -1194,7 +1194,7 @@ def run_end_to_end_external_video_review(
     để kiểm thử End-to-End cả 3 tầng:
       - Stage 0: PersonPresenceGate (Phòng trống -> SKIP; Có người -> PROCESS)
       - Stage 1: PoseDetector.detect_multi + PersonTracker (Giữ vững Track ID #1, không sinh ID ảo)
-      - Stage 2: PersonTrackState + ModelManager (Debounce 3/5 + Supervised 1D-CNN INT8)
+      - Stage 2: PersonTrackState + ModelManager (Debounce 3/5 + SDFA SGCN + Sep-TCN INT8)
     """
     from unittest.mock import MagicMock
     from edge.config import settings

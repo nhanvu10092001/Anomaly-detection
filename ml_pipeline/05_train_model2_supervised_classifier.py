@@ -32,10 +32,6 @@ torch.backends.mkldnn.enabled = False
 if hasattr(torch.backends, "nnpack"):
     torch.backends.nnpack.enabled = False
 
-# Alias tương thích ngược cho các script import tên cũ
-SupervisedFallClassifier = SDFAFallClassifier
-ONNXExportWrapper = SDFAONNXWrapper
-
 
 def run_supervised_pipeline(
     data_path: str = "ml_pipeline/data/dataset_le2i_mixed.npz",
@@ -245,9 +241,13 @@ def run_supervised_pipeline(
 
     out_dir = "edge/assets/checkpoints"
     os.makedirs(out_dir, exist_ok=True)
+    sdfa_pt_path = os.path.join(out_dir, "sdfa_fall_net.pt")
     fp32_path = os.path.join(out_dir, "sdfa_fall_net_fp32.onnx")
     sdfa_int8_path = os.path.join(out_dir, "sdfa_fall_net_int8.onnx")
-    sup_int8_path = os.path.join(out_dir, "supervised_classifier_int8.onnx")
+
+    # Lưu checkpoint PyTorch FP32 chưa lượng tử hóa để phục vụ bước Evaluation đối sánh FP32 vs INT8
+    torch.save(model.state_dict(), sdfa_pt_path)
+    print(f"✓ Đã lưu checkpoint PyTorch FP32 (chưa quantize) tại: {sdfa_pt_path} ({os.path.getsize(sdfa_pt_path)/1024:.2f} KB)")
 
     torch.onnx.export(
         wrapper,
@@ -262,11 +262,7 @@ def run_supervised_pipeline(
         dynamic_axes={"input_skeleton": {0: "batch_size"}, "fall_probability": {0: "batch_size"}},
     )
     quantize_dynamic(fp32_path, sdfa_int8_path, weight_type=QuantType.QInt8)
-    if os.path.exists(fp32_path):
-        os.remove(fp32_path)
-
-    # Đồng bộ cả 2 tên file checkpoint để tương thích hoàn toàn với mọi cấu hình
-    shutil.copy2(sdfa_int8_path, sup_int8_path)
+    print(f"✓ Đã lưu checkpoint ONNX INT8 tại: {sdfa_int8_path} ({os.path.getsize(sdfa_int8_path)/1024:.2f} KB)")
 
     sess = ort.InferenceSession(sdfa_int8_path, providers=["CPUExecutionProvider"])
     inp_name = sess.get_inputs()[0].name
@@ -355,11 +351,6 @@ def run_supervised_pipeline(
   sdfa_classifier:
     name: SDFA SGCN + Sep-TCN Fall Classifier INT8 (ONNX Runtime)
     path: assets/checkpoints/sdfa_fall_net_int8.onnx
-    size_str: {size_kb:.1f} KB
-    threshold: {best_th:.6f}
-  supervised_classifier:
-    name: SDFA SGCN + Sep-TCN Fall Classifier INT8 (ONNX Runtime)
-    path: assets/checkpoints/supervised_classifier_int8.onnx
     size_str: {size_kb:.1f} KB
     threshold: {best_th:.6f}
 """

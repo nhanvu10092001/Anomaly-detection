@@ -18,7 +18,7 @@ class FallEvent(Base):
     threshold = Column(Float, nullable=False)
     snapshot_url = Column(String(500), nullable=False) # URL trỏ tới MinIO
     snapshot_key = Column(String(255), nullable=True)  # Object Key trong bucket MinIO
-    model_used = Column(String(50), default="supervised_classifier")
+    model_used = Column(String(50), default="sdfa_classifier")
     status = Column(String(20), default="UNRESOLVED")  # UNRESOLVED, CONFIRMED, FALSE_ALARM
     acknowledged = Column(Boolean, default=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))

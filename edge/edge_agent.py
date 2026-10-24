@@ -272,7 +272,7 @@ class EdgeAgent:
             "threshold": float(telemetry.get("threshold", 0.0)),
             "snapshot_key": snapshot_key,
             "snapshot_url": snapshot_url,
-            "model_used": telemetry.get("active_model_name", "supervised_classifier"),
+            "model_used": telemetry.get("active_model_name", "sdfa_classifier"),
         }
 
         if self.producer:

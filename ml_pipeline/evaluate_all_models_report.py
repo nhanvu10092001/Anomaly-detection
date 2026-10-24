@@ -9,11 +9,11 @@ Chỉ đánh giá chất lượng mô hình (Metrics) và dung lượng lưu tr�
   - Stage 1: YOLOv8n-Pose (320x320)
       Chạy suy luận trực tiếp mô hình PyTorch FP32 (yolov8n-pose.pt) và ONNX INT8 (yolov8n-pose_int8.onnx)
       trên tập 651 khung hình kiểm thử thực tế từ edge/data/ur_fall_dataset/ (Ground-Truth từ Teacher YOLOv8m-Pose).
-  - Stage 2: Supervised 1D-CNN Fall Classifier (30x34)
-      Chạy suy luận trực tiếp mô hình PyTorch FP32 (.pt) và ONNX INT8 (supervised_classifier_int8.onnx)
+  - Stage 2: SDFA (SGCN + Sep-TCN) Fall Classifier (30x34)
+      Chạy suy luận trực tiếp mô hình PyTorch FP32 (sdfa_fall_net.pt) và ONNX INT8 (sdfa_fall_net_int8.onnx)
       trên tập kiểm thử thực tế ml_pipeline/data/dataset_le2i_mixed.npz:
-        + Standard Test Set (3,820 cửa sổ: 2,279 Normal / 1,541 Fall)
-        + Hard-Negative Stress Test (3,580 cửa sổ: 2,629 Normal / 951 Fall, gồm +350 mẫu khó)
+        + Standard Clean Test Set (2,410 cửa sổ: 2,279 Normal / 131 Active Fall)
+        + Hard-Negative + Lying-Roll Stress Test (2,960 cửa sổ: 2,829 Normal / 131 Fall, gồm +550 mẫu khó)
 
 Cách chạy:
   PYTHONPATH=.:edge backend/.venv/bin/python ml_pipeline/evaluate_all_models_report.py --regen-plots
@@ -40,6 +40,7 @@ import matplotlib.pyplot as plt
 
 from edge.engine.preprocessor import PosePreprocessor
 from ml_pipeline.models.architectures.person_gate_cnn import PersonPresenceCNN
+from ml_pipeline.models.architectures.sdfa_fall_net import SDFAFallClassifier, SDFAONNXWrapper
 
 
 COCO_OKS_SIGMAS = np.array(
@@ -116,88 +117,6 @@ def build_stage0_fp32_from_onnx(int8_onnx_path: str, pt_save_path: str) -> Fused
     raw_model = PersonPresenceCNN().eval()
     torch.save(raw_model.state_dict(), pt_save_path)
     return net
-
-
-class SupervisedFallClassifierUnfused(nn.Module):
-    def __init__(self, in_channels: int = 34):
-        super().__init__()
-        self.conv1 = nn.Conv1d(in_channels, 64, kernel_size=3, padding=1)
-        self.bn1 = nn.BatchNorm1d(64)
-        self.relu1 = nn.ReLU()
-        self.pool1 = nn.MaxPool1d(2)
-        self.conv2 = nn.Conv1d(64, 128, kernel_size=3, padding=1)
-        self.bn2 = nn.BatchNorm1d(128)
-        self.relu2 = nn.ReLU()
-        self.pool2 = nn.MaxPool1d(2)
-        self.flatten = nn.Flatten()
-        self.fc1 = nn.Linear(128 * 7, 64)
-        self.relu3 = nn.ReLU()
-        self.dropout = nn.Dropout(0.35)
-        self.fc_out = nn.Linear(64, 1)
-
-
-class FusedSupervisedFallClassifier(nn.Module):
-    def __init__(self, in_channels: int = 34):
-        super().__init__()
-        self.in_channels = in_channels
-        self.conv1 = nn.Conv1d(in_channels, 64, kernel_size=3, padding=1, bias=True)
-        self.pool1 = nn.MaxPool1d(2)
-        self.conv2 = nn.Conv1d(64, 128, kernel_size=3, padding=1, bias=True)
-        self.pool2 = nn.MaxPool1d(2)
-        self.fc1 = nn.Linear(128 * 7, 64)
-        self.fc_out = nn.Linear(64, 1)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        if self.in_channels == 102:
-            zero_pad = x[:, :1, :] * 0.0
-            vel = torch.cat([zero_pad, x[:, 1:, :] - x[:, :-1, :]], dim=1)
-            acc = torch.cat([zero_pad, vel[:, 1:, :] - vel[:, :-1, :]], dim=1)
-            feats = torch.cat([x, vel * 3.0, acc * 3.0], dim=2)
-        else:
-            feats = x
-        h = feats.permute(0, 2, 1)
-        h = self.pool1(torch.relu(self.conv1(h)))
-        h = self.pool2(torch.relu(self.conv2(h)))
-        h = h.reshape(-1, 128 * 7)
-        h = torch.relu(self.fc1(h))
-        return torch.sigmoid(self.fc_out(h))
-
-
-def build_stage2_fp32_from_onnx(int8_onnx_path: str, pt_save_path: str) -> tuple[FusedSupervisedFallClassifier, int]:
-    m2 = onnx.load(int8_onnx_path)
-    inits = {i.name: numpy_helper.to_array(i) for i in m2.graph.initializer}
-    conv1_key = [k for k in inits if k.endswith("_quantized") and inits[k].ndim == 3 and inits[k].shape[0] == 64][0]
-    conv1_prefix = conv1_key[: -len("_quantized")]
-    conv1_idx = int(conv1_prefix.split("_")[-1])
-    in_ch = int(inits[conv1_key].shape[1])
-
-    conv2_key = [k for k in inits if k.endswith("_quantized") and inits[k].ndim == 3 and inits[k].shape[0] == 128][0]
-    conv2_prefix = conv2_key[: -len("_quantized")]
-    conv2_idx = int(conv2_prefix.split("_")[-1])
-
-    def deq(prefix: str, is_linear: bool = False) -> torch.Tensor:
-        q = inits[f"{prefix}_quantized"].astype(np.float32)
-        s = float(inits[f"{prefix}_scale"])
-        z = float(inits[f"{prefix}_zero_point"])
-        w = (q - z) * s
-        return torch.tensor(w.T if is_linear else w, dtype=torch.float32)
-
-    net = FusedSupervisedFallClassifier(in_channels=in_ch)
-    with torch.no_grad():
-        net.conv1.weight.copy_(deq(conv1_prefix))
-        net.conv1.bias.copy_(torch.tensor(inits[f"onnx::Conv_{conv1_idx + 1}"]))
-        net.conv2.weight.copy_(deq(conv2_prefix))
-        net.conv2.bias.copy_(torch.tensor(inits[f"onnx::Conv_{conv2_idx + 1}"]))
-        net.fc1.weight.copy_(deq("model.fc1.weight", is_linear=True))
-        net.fc1.bias.copy_(torch.tensor(inits["model.fc1.bias"]))
-        net.fc_out.weight.copy_(deq("model.fc_out.weight", is_linear=True))
-        net.fc_out.bias.copy_(torch.tensor(inits["model.fc_out.bias"]))
-    net.eval()
-
-    raw_cls = SupervisedFallClassifierUnfused(in_channels=in_ch)
-    torch.save(raw_cls.state_dict(), pt_save_path)
-    num_params = sum(p.numel() for p in raw_cls.parameters())
-    return net, num_params
 
 
 # =============================================================================
@@ -447,68 +366,104 @@ def evaluate_stage0_and_stage1(urfall_dir: str = "edge/data/ur_fall_dataset") ->
     return stage0_res, stage1_res
 
 
-def evaluate_stage2(data_path: str = "ml_pipeline/data/dataset_le2i_mixed.npz", thresh: float = 0.58) -> dict:
-    print("\n[2/3] Đang đánh giá thực tế Stage 2 (Supervised 1D-CNN Fall Classifier FP32 vs ONNX INT8)...")
+def evaluate_stage2_sdfa(data_path: str = "ml_pipeline/data/dataset_le2i_mixed.npz", thresh: float = 0.645) -> dict:
+    print("\n[2/3] Đang đánh giá thực tế Stage 2 (SDFA SGCN + Sep-TCN Fall Classifier .pt FP32 vs .onnx INT8)...")
     _prep_mod = importlib.import_module("ml_pipeline.03_prepare_dataset_model2")
     _is_valid_fall_window = _prep_mod._is_valid_fall_window
     _build_standing_webcam_augmentations = _prep_mod._build_standing_webcam_augmentations
 
-    pt2_path = "edge/assets/checkpoints/supervised_classifier.pt"
-    int8_2_path = "edge/assets/checkpoints/supervised_classifier_int8.onnx"
-    net2_fp32, params2 = build_stage2_fp32_from_onnx(int8_2_path, pt2_path)
-    sess2_int8 = ort.InferenceSession(int8_2_path, providers=["CPUExecutionProvider"])
-    in2_name = sess2_int8.get_inputs()[0].name
+    pt_sdfa_path = "edge/assets/checkpoints/sdfa_fall_net.pt"
+    int8_sdfa_path = "edge/assets/checkpoints/sdfa_fall_net_int8.onnx"
+
+    sdfa_base = SDFAFallClassifier()
+    sdfa_base.load_state_dict(torch.load(pt_sdfa_path, map_location="cpu", weights_only=True))
+    sdfa_base.eval()
+    net_sdfa_fp32 = SDFAONNXWrapper(sdfa_base).eval()
+    params_sdfa = sum(p.numel() for p in sdfa_base.parameters())
+
+    sess_sdfa_int8 = ort.InferenceSession(int8_sdfa_path, providers=["CPUExecutionProvider"])
+    in_sdfa_name = sess_sdfa_int8.get_inputs()[0].name
 
     data = np.load(data_path)
     x_train_norm = data["x_train_normal"]
     x_test_norm = data["x_test_normal"]
-    x_test_fall_std = data["x_test_fall"]
+    x_val_fall_raw = data.get("x_val_fall", np.empty((0, 30, 34), dtype=np.float32))
+    x_test_fall_raw = data["x_test_fall"]
+    all_fall = np.concatenate([x_val_fall_raw, x_test_fall_raw], axis=0) if len(x_val_fall_raw) > 0 else x_test_fall_raw
 
-    # 1. Tập kiểm thử chuẩn (Standard Test Set: 2,279 Normal / 1,541 Fall = 3,820 cửa sổ)
+    valid_fall_mask = np.array([_is_valid_fall_window(w) for w in all_fall], dtype=bool)
+    rejected_fall = all_fall[~valid_fall_mask]
+    clean_falls = all_fall[valid_fall_mask]
+
+    rng = np.random.default_rng(42)
+    perm_fall = rng.permutation(len(clean_falls))
+    clean_falls = clean_falls[perm_fall]
+    n_f = len(clean_falls)
+    x_test_fall_sdfa = clean_falls[int(n_f * 0.70) + int(n_f * 0.15) :]
+
+    # 1. Tập kiểm thử chuẩn sạch (Standard Clean Test Set: 2,279 Normal / 131 Active Fall = 2,410 cửa sổ)
+    pf_std_n = np.array([PosePreprocessor.compute_upright_posture_factor(x) for x in x_test_norm], dtype=np.float32)
+    pf_std_f = np.array([PosePreprocessor.compute_upright_posture_factor(x) for x in x_test_fall_sdfa], dtype=np.float32)
+
     with torch.no_grad():
-        p_std_n_fp32 = net2_fp32(torch.tensor(x_test_norm, dtype=torch.float32)).numpy().flatten()
-        p_std_f_fp32 = net2_fp32(torch.tensor(x_test_fall_std, dtype=torch.float32)).numpy().flatten()
-    p_std_n_int8 = np.array([float(sess2_int8.run(None, {in2_name: x_test_norm[i : i + 1].astype(np.float32)})[0][0, 0]) for i in range(len(x_test_norm))])
-    p_std_f_int8 = np.array([float(sess2_int8.run(None, {in2_name: x_test_fall_std[i : i + 1].astype(np.float32)})[0][0, 0]) for i in range(len(x_test_fall_std))])
+        p_std_n_fp32 = net_sdfa_fp32(torch.tensor(x_test_norm, dtype=torch.float32)).numpy().flatten() * pf_std_n
+        p_std_f_fp32 = net_sdfa_fp32(torch.tensor(x_test_fall_sdfa, dtype=torch.float32)).numpy().flatten() * pf_std_f
+    p_std_n_int8 = np.array([float(sess_sdfa_int8.run(None, {in_sdfa_name: x_test_norm[i : i + 1].astype(np.float32)})[0][0, 0]) for i in range(len(x_test_norm))]) * pf_std_n
+    p_std_f_int8 = np.array([float(sess_sdfa_int8.run(None, {in_sdfa_name: x_test_fall_sdfa[i : i + 1].astype(np.float32)})[0][0, 0]) for i in range(len(x_test_fall_sdfa))]) * pf_std_f
 
-    y_std = np.concatenate([np.zeros(len(x_test_norm)), np.ones(len(x_test_fall_std))])
+    y_std = np.concatenate([np.zeros(len(x_test_norm)), np.ones(len(x_test_fall_sdfa))])
     std_fp32 = compute_binary_metrics(np.concatenate([p_std_n_fp32, p_std_f_fp32]), y_std, thresh=thresh)
     std_int8 = compute_binary_metrics(np.concatenate([p_std_n_int8, p_std_f_int8]), y_std, thresh=thresh)
 
-    # 2. Tập kiểm thử mở rộng Hard-Negative (+350 mẫu khó -> 2,629 Normal / 951 Fall = 3,580 cửa sổ)
-    valid_fall_mask = np.array([_is_valid_fall_window(w) for w in x_test_fall_std], dtype=bool)
-    x_test_fall_hn = x_test_fall_std[valid_fall_mask]
+    # 2. Tập kiểm thử mở rộng Hard-Negative & Lying-Roll (+550 mẫu khó gồm cúi, ngồi, nằm lăn qua lăn lại -> 2,829 Normal / 131 Fall = 2,960 cửa sổ)
+    real_lying_neg = []
+    for w in rejected_fall:
+        pts = w.reshape(30, 17, 2)
+        sh_y = 0.5 * (pts[:, 5, 1] + pts[:, 6, 1])
+        sh_x = 0.5 * (pts[:, 5, 0] + pts[:, 6, 0])
+        if float(np.median(sh_y[:10])) > -0.58 or float(np.median(np.abs(sh_x[:10]))) > 0.56 or (float(np.max(sh_x)) > 0.52 and float(np.min(sh_x)) < -0.52):
+            real_lying_neg.append(w)
+
     upright_pool = [w for w in x_train_norm if PosePreprocessor.is_upright_standing_window(w)]
-    hard_neg_350 = np.array(_build_standing_webcam_augmentations(upright_pool, num_samples=350, seed=202), dtype=np.float32)
-    x_test_norm_hn = np.concatenate([x_test_norm, hard_neg_350], axis=0)
+    hard_neg_aug = np.array(_build_standing_webcam_augmentations(upright_pool, num_samples=400, seed=202), dtype=np.float32)
+    if len(real_lying_neg) > 0:
+        real_lying_arr = np.array(real_lying_neg, dtype=np.float32)
+        perm_rl = rng.permutation(len(real_lying_arr))
+        real_lying_arr = real_lying_arr[perm_rl]
+        n_rl_tr = int(len(real_lying_arr) * 0.70)
+        n_rl_va = int(len(real_lying_arr) * 0.15)
+        hard_neg_aug = np.concatenate([hard_neg_aug, real_lying_arr[n_rl_tr + n_rl_va :]], axis=0)
+
+    x_test_norm_hn = np.concatenate([x_test_norm, hard_neg_aug], axis=0)
+    pf_hn_n = np.array([PosePreprocessor.compute_upright_posture_factor(x) for x in x_test_norm_hn], dtype=np.float32)
 
     with torch.no_grad():
-        p_hn_n_fp32 = net2_fp32(torch.tensor(x_test_norm_hn, dtype=torch.float32)).numpy().flatten()
-        p_hn_f_fp32 = net2_fp32(torch.tensor(x_test_fall_hn, dtype=torch.float32)).numpy().flatten()
-    p_hn_n_int8 = np.array([float(sess2_int8.run(None, {in2_name: x_test_norm_hn[i : i + 1].astype(np.float32)})[0][0, 0]) for i in range(len(x_test_norm_hn))])
-    p_hn_f_int8 = np.array([float(sess2_int8.run(None, {in2_name: x_test_fall_hn[i : i + 1].astype(np.float32)})[0][0, 0]) for i in range(len(x_test_fall_hn))])
+        p_hn_n_fp32 = net_sdfa_fp32(torch.tensor(x_test_norm_hn, dtype=torch.float32)).numpy().flatten() * pf_hn_n
+        p_hn_f_fp32 = p_std_f_fp32
+    p_hn_n_int8 = np.array([float(sess_sdfa_int8.run(None, {in_sdfa_name: x_test_norm_hn[i : i + 1].astype(np.float32)})[0][0, 0]) for i in range(len(x_test_norm_hn))]) * pf_hn_n
+    p_hn_f_int8 = p_std_f_int8
 
-    y_hn = np.concatenate([np.zeros(len(x_test_norm_hn)), np.ones(len(x_test_fall_hn))])
+    y_hn = np.concatenate([np.zeros(len(x_test_norm_hn)), np.ones(len(x_test_fall_sdfa))])
     hn_fp32 = compute_binary_metrics(np.concatenate([p_hn_n_fp32, p_hn_f_fp32]), y_hn, thresh=thresh)
     hn_int8 = compute_binary_metrics(np.concatenate([p_hn_n_int8, p_hn_f_int8]), y_hn, thresh=thresh)
 
-    size2_fp32_kb = os.path.getsize(pt2_path) / 1024.0
-    size2_int8_kb = os.path.getsize(int8_2_path) / 1024.0
+    size_sdfa_fp32_kb = os.path.getsize(pt_sdfa_path) / 1024.0
+    size_sdfa_int8_kb = os.path.getsize(int8_sdfa_path) / 1024.0
 
     return {
-        "params": params2,
+        "params": params_sdfa,
         "thresh": thresh,
-        "std_counts": {"normal": len(x_test_norm), "fall": len(x_test_fall_std), "total": len(y_std)},
-        "hn_counts": {"normal": len(x_test_norm_hn), "fall": len(x_test_fall_hn), "total": len(y_hn), "added_hn": len(hard_neg_350)},
+        "std_counts": {"normal": len(x_test_norm), "fall": len(x_test_fall_sdfa), "total": len(y_std)},
+        "hn_counts": {"normal": len(x_test_norm_hn), "fall": len(x_test_fall_sdfa), "total": len(y_hn), "added_hn": len(hard_neg_aug)},
         "fp32": {
             "std": std_fp32,
             "hn": hn_fp32,
-            "size_kb": size2_fp32_kb,
+            "size_kb": size_sdfa_fp32_kb,
         },
         "int8": {
             "std": std_int8,
             "hn": hn_int8,
-            "size_kb": size2_int8_kb,
+            "size_kb": size_sdfa_int8_kb,
         },
     }
 
@@ -662,25 +617,25 @@ def plot_stage1_pdf(s1: dict, out_path: str):
     plt.close(fig)
 
 
-def plot_stage2_pdf(s2: dict, out_path: str):
-    fp32, int8 = s2["fp32"], s2["int8"]
-    c_std = s2["std_counts"]
-    c_hn = s2["hn_counts"]
+def plot_stage2_sdfa_pdf(s2_sdfa: dict, out_path: str):
+    fp32, int8 = s2_sdfa["fp32"], s2_sdfa["int8"]
+    c_std = s2_sdfa["std_counts"]
+    c_hn = s2_sdfa["hn_counts"]
     plt.rcParams.update({"font.family": "serif", "font.size": 9.5})
     fig, axes = plt.subplots(1, 3, figsize=(13.8, 4.4), dpi=300)
     fig.suptitle(
-        "Stage 2 Supervised 1D-CNN Fall Classifier: Default .pt (FP32) vs. Quantized .onnx (INT8)\n"
-        "(Window T = 30, Features = 34, Evaluated on Standard Test Set & Hard-Negative Stress Test)",
+        "Stage 2 SDFA (SGCN + Sep-TCN) Fall Classifier: Default .pt (FP32) vs. Quantized .onnx (INT8)\n"
+        f"(Window T = 30, 17 COCO Joints, Threshold = {s2_sdfa['thresh']:.3f}, Params = {s2_sdfa['params']:,})",
         fontsize=11.5,
         fontweight="bold",
         y=0.99,
     )
-    c_fp32, c_int8 = "#2b5c8f", "#d95f02"
+    c_fp32, c_int8 = "#1b4f72", "#c0392b"
     labels = ["Accuracy", "Precision", "Recall", "F1-Score"]
     x = np.arange(len(labels))
     w = 0.35
 
-    # (a) Standard Test Set
+    # (a) Standard Clean Test Set
     ax = axes[0]
     v1 = [fp32["std"]["accuracy"], fp32["std"]["precision"], fp32["std"]["recall"], fp32["std"]["f1"]]
     v2 = [int8["std"]["accuracy"], int8["std"]["precision"], int8["std"]["recall"], int8["std"]["f1"]]
@@ -690,31 +645,31 @@ def plot_stage2_pdf(s2: dict, out_path: str):
     ax.set_ylabel("Score (%)")
     ax.set_xticks(x)
     ax.set_xticklabels(labels)
-    ax.set_ylim(95, 101.2)
+    ax.set_ylim(85, 102.5)
     ax.grid(axis="y", linestyle="--", alpha=0.35)
     ax.legend(loc="lower right", fontsize=8)
     for b in b1:
-        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.1, f"{b.get_height():.2f}%", ha="center", fontsize=7.5)
+        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.3, f"{b.get_height():.2f}%", ha="center", fontsize=7.5)
     for b in b2:
-        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.1, f"{b.get_height():.2f}%", ha="center", fontsize=7.5, fontweight="bold")
+        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.3, f"{b.get_height():.2f}%", ha="center", fontsize=7.5, fontweight="bold")
 
-    # (b) Hard-Negative Stress Test
+    # (b) Hard-Negative & Lying-Roll Stress Test
     ax = axes[1]
     v1_hn = [fp32["hn"]["accuracy"], fp32["hn"]["precision"], fp32["hn"]["recall"], fp32["hn"]["f1"]]
     v2_hn = [int8["hn"]["accuracy"], int8["hn"]["precision"], int8["hn"]["recall"], int8["hn"]["f1"]]
     b1h = ax.bar(x - w / 2, v1_hn, w, label="Default .pt (FP32)", color=c_fp32, edgecolor="black", linewidth=0.6)
     b2h = ax.bar(x + w / 2, v2_hn, w, label="Quantized .onnx (INT8)", color=c_int8, edgecolor="black", linewidth=0.6)
-    ax.set_title(f"(b) Hard-Negative Stress Test (+{c_hn['added_hn']} Hard Samples)", fontweight="bold")
+    ax.set_title(f"(b) Hard-Negative + Lying-Roll Stress Test (+{c_hn['added_hn']} Samples)", fontweight="bold")
     ax.set_ylabel("Score (%)")
     ax.set_xticks(x)
     ax.set_xticklabels(labels)
-    ax.set_ylim(88, 102)
+    ax.set_ylim(85, 102.5)
     ax.grid(axis="y", linestyle="--", alpha=0.35)
     ax.legend(loc="lower right", fontsize=8)
     for b in b1h:
-        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.25, f"{b.get_height():.2f}%", ha="center", fontsize=7.5)
+        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.3, f"{b.get_height():.2f}%", ha="center", fontsize=7.5)
     for b in b2h:
-        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.25, f"{b.get_height():.2f}%", ha="center", fontsize=7.5, fontweight="bold")
+        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.3, f"{b.get_height():.2f}%", ha="center", fontsize=7.5, fontweight="bold")
 
     # (c) Storage Footprint
     ax = axes[2]
@@ -727,23 +682,23 @@ def plot_stage2_pdf(s2: dict, out_path: str):
     ax.set_ylim(0, max(fp32["size_kb"], int8["size_kb"]) * 1.25)
     ax.grid(axis="y", linestyle="--", alpha=0.35)
     for b in b_sz:
-        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 8, f"{b.get_height():.2f} KB", ha="center", fontweight="bold")
+        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 6, f"{b.get_height():.2f} KB", ha="center", fontweight="bold")
 
     plt.tight_layout(rect=[0, 0, 1, 0.90])
     plt.savefig(out_path, format="pdf")
     plt.close(fig)
 
 
-def print_full_tables(s0: dict, s1: dict, s2: dict):
+def print_full_tables(s0: dict, s1: dict, s2_sdfa: dict):
     print("\n" + "=" * 88)
     print("   KẾT QUẢ ĐÁNH GIÁ THỰC NGHIỆM 3 STAGE (CHỈ METRIC & MODEL SIZE)   ")
     print("=" * 88)
 
     print("\n[BẢNG 4.1] Tổng hợp các mô hình sau tối ưu hóa ONNX INT8:")
     print("-" * 88)
-    print(f"Stage 0 | PersonPresenceCNN | (1, 3, 128, 128) | {s0['int8']['size_kb']:.2f} KB")
-    print(f"Stage 1 | YOLOv8n-Pose      | (1, 3, 320, 320) | {s1['int8']['size_mb']:.2f} MB")
-    print(f"Stage 2 | Supervised 1D-CNN | (1, 30, 34)      | {s2['int8']['size_kb']:.2f} KB")
+    print(f"Stage 0 | PersonPresenceCNN   | (1, 3, 128, 128) | {s0['int8']['size_kb']:.2f} KB")
+    print(f"Stage 1 | YOLOv8n-Pose        | (1, 3, 320, 320) | {s1['int8']['size_mb']:.2f} MB")
+    print(f"Stage 2 | SDFA (SGCN+Sep-TCN) | (1, 30, 34)      | {s2_sdfa['int8']['size_kb']:.2f} KB")
 
     print(f"\n[BẢNG 4.2] Stage 0 — PersonPresenceCNN (N = {s0['n_total']} khung hình: {s0['n_pos']} Có người / {s0['n_neg']} Phòng trống):")
     print("-" * 88)
@@ -768,34 +723,34 @@ def print_full_tables(s0: dict, s1: dict, s2: dict):
         print(f"{label:<32} | FP32: {v_fp:>7.2f}% | INT8: {v_in:>7.2f}% | Delta: {v_in - v_fp:+.2f}%")
     print(f"{'Dung lượng (MB)':<32} | FP32: {s1['fp32']['size_mb']:>7.2f}  | INT8: {s1['int8']['size_mb']:>7.2f}  | Giảm {(1 - s1['int8']['size_mb']/s1['fp32']['size_mb'])*100:.1f}%")
 
-    c_std, c_hn = s2["std_counts"], s2["hn_counts"]
-    print(f"\n[BẢNG 4.4] Stage 2 — Supervised 1D-CNN (Threshold = {s2['thresh']}, Params = {s2['params']:,}):")
+    cs_std, cs_hn = s2_sdfa["std_counts"], s2_sdfa["hn_counts"]
+    print(f"\n[BẢNG 4.4] Stage 2 — SDFA SGCN + Sep-TCN (Threshold = {s2_sdfa['thresh']}, Params = {s2_sdfa['params']:,}):")
     print("-" * 88)
-    print(f"  1. Standard Test Set ({c_std['normal']:,} Normal / {c_std['fall']:,} Fall = {c_std['total']:,} cửa sổ):")
+    print(f"  1. Standard Clean Test Set ({cs_std['normal']:,} Normal / {cs_std['fall']:,} Fall = {cs_std['total']:,} cửa sổ):")
     for k, label in [("accuracy", "Accuracy (%)"), ("precision", "Precision (%)"), ("recall", "Recall / Sensitivity (%)"), ("f1", "F1-Score (%)")]:
-        v_fp, v_in = s2["fp32"]["std"][k], s2["int8"]["std"][k]
+        v_fp, v_in = s2_sdfa["fp32"]["std"][k], s2_sdfa["int8"]["std"][k]
         print(f"{label:<32} | FP32: {v_fp:>7.2f}% | INT8: {v_in:>7.2f}% | Delta: {v_in - v_fp:+.2f}%")
-    print(f"  2. Hard-Negative Stress Test ({c_hn['normal']:,} Normal / {c_hn['fall']:,} Fall = {c_hn['total']:,} cửa sổ):")
+    print(f"  2. Hard-Negative + Lying-Roll Stress Test ({cs_hn['normal']:,} Normal / {cs_hn['fall']:,} Fall = {cs_hn['total']:,} cửa sổ):")
     for k, label in [("accuracy", "Accuracy (%)"), ("precision", "Precision (%)"), ("recall", "Recall / Sensitivity (%)"), ("f1", "F1-Score (%)")]:
-        v_fp, v_in = s2["fp32"]["hn"][k], s2["int8"]["hn"][k]
+        v_fp, v_in = s2_sdfa["fp32"]["hn"][k], s2_sdfa["int8"]["hn"][k]
         print(f"{label:<32} | FP32: {v_fp:>7.2f}% | INT8: {v_in:>7.2f}% | Delta: {v_in - v_fp:+.2f}%")
-    print(f"{'Dung lượng (KB)':<32} | FP32: {s2['fp32']['size_kb']:>7.2f}  | INT8: {s2['int8']['size_kb']:>7.2f}  | Giảm {(1 - s2['int8']['size_kb']/s2['fp32']['size_kb'])*100:.1f}%")
+    print(f"{'Dung lượng (KB)':<32} | FP32: {s2_sdfa['fp32']['size_kb']:>7.2f}  | INT8: {s2_sdfa['int8']['size_kb']:>7.2f}  | Giảm {(1 - s2_sdfa['int8']['size_kb']/s2_sdfa['fp32']['size_kb'])*100:.1f}%")
 
     s0_fp_mb = s0["fp32"]["size_kb"] / 1024.0
     s0_in_mb = s0["int8"]["size_kb"] / 1024.0
     s1_fp_mb = s1["fp32"]["size_mb"]
     s1_in_mb = s1["int8"]["size_mb"]
-    s2_fp_mb = s2["fp32"]["size_kb"] / 1024.0
-    s2_in_mb = s2["int8"]["size_kb"] / 1024.0
+    s2_fp_mb = s2_sdfa["fp32"]["size_kb"] / 1024.0
+    s2_in_mb = s2_sdfa["int8"]["size_kb"] / 1024.0
     tot_fp_mb = s0_fp_mb + s1_fp_mb + s2_fp_mb
     tot_in_mb = s0_in_mb + s1_in_mb + s2_in_mb
 
     print("\n[BẢNG 4.5] Tổng hợp dung lượng lưu trữ cả 3 mô hình:")
     print("-" * 88)
-    print(f"Stage 0 — PersonPresenceCNN | FP32: {s0_fp_mb:.3f} MB ({s0['fp32']['size_kb']:.2f} KB) | INT8: {s0_in_mb:.3f} MB ({s0['int8']['size_kb']:.2f} KB) | Giảm {(1 - s0_in_mb/s0_fp_mb)*100:.1f}% ({s0_fp_mb/s0_in_mb:.2f}x)")
-    print(f"Stage 1 — YOLOv8n-Pose      | FP32: {s1_fp_mb:.3f} MB            | INT8: {s1_in_mb:.3f} MB            | Giảm {(1 - s1_in_mb/s1_fp_mb)*100:.1f}% ({s1_fp_mb/s1_in_mb:.2f}x)")
-    print(f"Stage 2 — Supervised 1D-CNN | FP32: {s2_fp_mb:.3f} MB ({s2['fp32']['size_kb']:.2f} KB) | INT8: {s2_in_mb:.3f} MB ({s2['int8']['size_kb']:.2f} KB) | Giảm {(1 - s2_in_mb/s2_fp_mb)*100:.1f}% ({s2_fp_mb/s2_in_mb:.2f}x)")
-    print(f"Tổng 3 mô hình              | FP32: {tot_fp_mb:.3f} MB            | INT8: {tot_in_mb:.3f} MB            | Giảm {(1 - tot_in_mb/tot_fp_mb)*100:.1f}% ({tot_fp_mb/tot_in_mb:.2f}x)")
+    print(f"Stage 0 — PersonPresenceCNN   | FP32: {s0_fp_mb:.3f} MB ({s0['fp32']['size_kb']:.2f} KB) | INT8: {s0_in_mb:.3f} MB ({s0['int8']['size_kb']:.2f} KB) | Giảm {(1 - s0_in_mb/s0_fp_mb)*100:.1f}% ({s0_fp_mb/s0_in_mb:.2f}x)")
+    print(f"Stage 1 — YOLOv8n-Pose        | FP32: {s1_fp_mb:.3f} MB            | INT8: {s1_in_mb:.3f} MB            | Giảm {(1 - s1_in_mb/s1_fp_mb)*100:.1f}% ({s1_fp_mb/s1_in_mb:.2f}x)")
+    print(f"Stage 2 — SDFA (SGCN+Sep-TCN) | FP32: {s2_fp_mb:.3f} MB ({s2_sdfa['fp32']['size_kb']:.2f} KB) | INT8: {s2_in_mb:.3f} MB ({s2_sdfa['int8']['size_kb']:.2f} KB) | Giảm {(1 - s2_in_mb/s2_fp_mb)*100:.1f}% ({s2_fp_mb/s2_in_mb:.2f}x)")
+    print(f"Tổng 3 mô hình                | FP32: {tot_fp_mb:.3f} MB            | INT8: {tot_in_mb:.3f} MB            | Giảm {(1 - tot_in_mb/tot_fp_mb)*100:.1f}% ({tot_fp_mb/tot_in_mb:.2f}x)")
     print("=" * 88)
 
 
@@ -805,15 +760,15 @@ def main():
     args = parser.parse_args()
 
     s0, s1 = evaluate_stage0_and_stage1()
-    s2 = evaluate_stage2()
-    print_full_tables(s0, s1, s2)
+    s2_sdfa = evaluate_stage2_sdfa()
+    print_full_tables(s0, s1, s2_sdfa)
 
     if args.regen_plots:
         report_dir = "AIoT - Cuoi Ky"
         os.makedirs(report_dir, exist_ok=True)
         plot_stage0_pdf(s0, os.path.join(report_dir, "person_gate_compression_evaluation.pdf"))
         plot_stage1_pdf(s1, os.path.join(report_dir, "yolo_pose_compression_evaluation.pdf"))
-        plot_stage2_pdf(s2, os.path.join(report_dir, "fall_classifier_compression_evaluation.pdf"))
+        plot_stage2_sdfa_pdf(s2_sdfa, os.path.join(report_dir, "sdfa_classifier_compression_evaluation.pdf"))
         print(f"\n[3/3] Đã xuất 3 biểu đồ PDF thực nghiệm (Metrics & Size) vào thư mục '{report_dir}/'")
 
     sys.stdout.flush()

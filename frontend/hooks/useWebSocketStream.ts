@@ -67,10 +67,10 @@ export interface ModelInfo {
 }
 
 const DEFAULT_MODELS: Record<string, ModelInfo> = {
-  supervised_classifier: {
-    name: 'Supervised 1D-CNN Classifier INT8 (ONNX Runtime)',
-    size_str: '94.7 KB',
-    threshold: 0.58,
+  sdfa_classifier: {
+    name: 'SDFA SGCN + Sep-TCN Fall Classifier INT8 (ONNX Runtime)',
+    size_str: '113.8 KB',
+    threshold: 0.645,
   },
 };
 

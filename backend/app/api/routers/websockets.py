@@ -24,18 +24,18 @@ def get_models():
     """Lấy thông tin các mô hình hiện có từ Telemetry của thiết bị Edge."""
     tel = ws_hub.get_edge_telemetry() or {}
     default_models = {
-        "supervised_classifier": {
-            "name": "Supervised 1D-CNN Classifier INT8 (ONNX Runtime)",
-            "size_str": "94.7 KB",
+        "sdfa_classifier": {
+            "name": "SDFA SGCN + Sep-TCN Fall Classifier INT8 (ONNX Runtime)",
+            "size_str": "113.8 KB",
             "threshold": settings.DEFAULT_THRESHOLD,
         },
     }
     return {
         "models": tel.get("available_models") or default_models,
         "active_model": {
-            "key": tel.get("active_model_key", "supervised_classifier"),
-            "name": tel.get("active_model_name", "Supervised 1D-CNN Classifier INT8 (ONNX Runtime)"),
-            "size_str": tel.get("model_size", "94.7 KB"),
+            "key": tel.get("active_model_key", "sdfa_classifier"),
+            "name": tel.get("active_model_name", "SDFA SGCN + Sep-TCN Fall Classifier INT8 (ONNX Runtime)"),
+            "size_str": tel.get("model_size", "113.8 KB"),
             "threshold": tel.get("threshold", settings.DEFAULT_THRESHOLD),
         },
     }

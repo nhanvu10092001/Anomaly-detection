@@ -24,7 +24,7 @@ export default function MetricsHUD({
   const stage0Lat = telemetry?.latency_stage0_ms ?? 0;
   const stage1Lat = telemetry?.latency_stage1_ms ?? 0;
   const stage2Lat = telemetry?.latency_stage2_ms ?? 0;
-  const activeKey = telemetry?.active_model_key || 'supervised_classifier';
+  const activeKey = telemetry?.active_model_key || 'sdfa_classifier';
   const persons = telemetry?.persons ?? [];
 
   const sumStages = Math.max(0.01, stage0Lat + stage1Lat + stage2Lat);
@@ -108,7 +108,7 @@ export default function MetricsHUD({
             <div className="flex items-center justify-between text-zinc-400">
               <span className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-xs bg-emerald-500 inline-block" />
-                Stage 2 (Temporal 1D-CNN)
+                Stage 2 (SDFA SGCN + Sep-TCN)
               </span>
               <span className="text-zinc-200">{stage2Lat.toFixed(2)} ms</span>
             </div>

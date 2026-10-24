@@ -2,9 +2,9 @@
 # Biến môi trường trùng tên key viết hoa (vd KAFKA_BOOTSTRAP_SERVERS=localhost:9092) sẽ ghi đè giá trị tại đây.
 
 device_id: edge-device-01
-backend_ws_url: ws://backend:8000/ws/edge-feed/{device_id}
+backend_ws_url: ws://localhost:8000/ws/edge-feed/{device_id}
 
-kafka_bootstrap_servers: message-queue:9092
+kafka_bootstrap_servers: localhost:9092
 kafka_topic_telemetry: aiot.telemetry
 kafka_topic_alerts: aiot.alerts
 kafka_topic_commands: aiot.commands
@@ -45,11 +45,11 @@ tracker_min_hits: 1
 track_ttl_sec: 3.0
 
 # Stage 2: Per-Person Temporal Skeleton Fall Detection (ONNX INT8)
-default_anomaly_model: supervised_classifier
+default_anomaly_model: sdfa_classifier
 anomaly_models:
-  supervised_classifier:
-    name: Supervised 1D-CNN Classifier INT8 (ONNX Runtime)
-    path: assets/checkpoints/supervised_classifier_int8.onnx
-    size_str: 94.7 KB
-    threshold: 0.95
+  sdfa_classifier:
+    name: SDFA SGCN + Sep-TCN Fall Classifier INT8 (ONNX Runtime)
+    path: assets/checkpoints/sdfa_fall_net_int8.onnx
+    size_str: 113.8 KB
+    threshold: 0.645000
 

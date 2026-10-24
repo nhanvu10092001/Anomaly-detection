@@ -123,7 +123,7 @@ class KafkaAlertConsumerWorker:
                         threshold=float(alert.get("threshold", self.default_threshold)),
                         snapshot_url=snapshot_url,
                         snapshot_key=snapshot_key,
-                        model_used=alert.get("model_used", "supervised_classifier"),
+                        model_used=alert.get("model_used", "sdfa_classifier"),
                         status="UNRESOLVED",
                     )
                     session.add(fall_event)
