@@ -47,6 +47,9 @@ class ConnectionHub:
         for _, sub_dev in self.mjpeg_subscribers.items():
             if sub_dev is None or device_id is None or sub_dev == device_id:
                 return True
+        for _, (sub_dev, _) in self.telemetry_subscribers.items():
+            if sub_dev is None or device_id is None or sub_dev == device_id:
+                return True
         return False
 
     async def sync_edge_streaming_state(self, device_id: str | None = None):

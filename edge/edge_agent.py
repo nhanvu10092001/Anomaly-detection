@@ -148,9 +148,25 @@ class EdgeAgent:
 
         self.streaming_enabled = False
         self._running = True
+        self._stream_wake_event = threading.Event()
         self.last_alert_time = 0.0
         self.last_telemetry_kafka_time = 0.0
         self.last_status = "NORMAL"
+        self.last_model_key = ""
+
+    @staticmethod
+    def _build_lightweight_telemetry(telemetry: dict) -> dict:
+        """
+        Tạo bản tin Telemetry rút gọn (lược bỏ mảng tọa độ 17 keypoints nặng)
+        khi chạy ngầm không có Frontend xem, chỉ giữ các chỉ số cho Prometheus/Grafana & Kafka Heartbeat.
+        """
+        slim = dict(telemetry)
+        if "persons" in slim and slim["persons"]:
+            slim["persons"] = [
+                {k: v for k, v in p.items() if k != "keypoints"}
+                for p in slim["persons"]
+            ]
+        return slim
 
     def handle_command(self, cmd_data: dict):
         """Xử lý lệnh điều khiển nhận từ Backend (qua WebSocket hoặc Kafka)."""
@@ -167,12 +183,17 @@ class EdgeAgent:
             enabled = bool(cmd_data.get("enabled", False))
             if enabled != self.streaming_enabled:
                 self.streaming_enabled = enabled
+                self._stream_wake_event.set()
                 if not enabled:
                     self.pipeline.reset_stream_fps()
                     self.video_relay.clear_pending_frames()
                 target_fps = round(1.0 / max(1e-6, self.stream_interval_sec))
-                state_str = f"BẬT ({target_fps} FPS)" if enabled else "TẮT (Xử lý ngầm 10 FPS)"
-                print(f"📡 [Edge Stream Control] Chế độ stream video lên Frontend: {state_str}")
+                state_str = (
+                    f"BẬT (Video {target_fps} FPS + Telemetry 10 Hz)"
+                    if enabled
+                    else "TẮT (Camera & AI chạy ngầm 10 Hz, Telemetry Heartbeat 5s)"
+                )
+                print(f"📡 [Edge Stream Control] Chế độ stream lên Backend/Frontend: {state_str}")
 
     def start_command_listener(self):
         """Luồng lắng nghe lệnh điều khiển từ Backend qua Kafka."""
@@ -198,13 +219,15 @@ class EdgeAgent:
 
     def _start_camera_stream_worker(self):
         """
-        Luồng đọc camera liên tục ở tần số 60 Hz:
-        - Luôn cập nhật raw_frame mới nhất trong RAM để luồng AI 10 Hz xử lý âm thầm.
-        - Chỉ mã hóa JPEG và đẩy qua WebSocket ở 60 FPS khi có Frontend yêu cầu (streaming_enabled == True).
+        Luồng đọc camera thích ứng 2 chế độ (Adaptive Dual-Mode):
+        - Khi có Frontend xem (streaming_enabled == True): Đọc camera, mã hóa JPEG và đẩy qua WebSocket ở 60 FPS.
+        - Khi chạy ngầm 24/7 (streaming_enabled == False): Hạ nhịp đọc camera xuống 10 Hz vừa khít với nhịp AI,
+          tắt hoàn toàn việc nén JPEG/stream video, và thức dậy tức thì qua _stream_wake_event khi có FE kết nối.
         """
         def _stream_worker():
             while self._running:
                 t0 = time.perf_counter()
+                self._stream_wake_event.clear()
                 raw_frame, cam_ok = self.pipeline.capture_raw_frame()
                 if (
                     self.streaming_enabled
@@ -216,10 +239,15 @@ class EdgeAgent:
                     if jpeg_bytes:
                         self.video_relay.send_frame(frame_bytes=jpeg_bytes)
 
+                target_interval = (
+                    self.stream_interval_sec
+                    if self.streaming_enabled
+                    else self.frame_interval_sec
+                )
                 elapsed = time.perf_counter() - t0
-                sleep_sec = max(0.0, self.stream_interval_sec - elapsed)
+                sleep_sec = max(0.0, target_interval - elapsed)
                 if sleep_sec > 0:
-                    time.sleep(sleep_sec)
+                    self._stream_wake_event.wait(timeout=sleep_sec)
 
         threading.Thread(target=_stream_worker, daemon=True).start()
 
@@ -315,22 +343,35 @@ class EdgeAgent:
                 telemetry["device_id"] = self.device_id
                 telemetry["streaming_enabled"] = self.streaming_enabled
 
-                # Luôn đẩy Telemetry + Anomaly Score + 17 keypoints (10 Hz) lên Backend
-                self.video_relay.send_telemetry(telemetry)
-
-                # Gửi Telemetry vào Kafka theo chu kỳ Heartbeat (5s) hoặc khi chuyển trạng thái
                 now = time.time()
                 cur_status = telemetry.get("status", "NORMAL")
-                if self.producer and (
+                cur_model = telemetry.get("active_model_key", "")
+                is_heartbeat_due = (
                     cur_status != self.last_status
+                    or cur_model != self.last_model_key
                     or (now - self.last_telemetry_kafka_time) >= self.telemetry_kafka_interval_sec
-                ):
-                    try:
-                        self.producer.send(self.kafka_topic_telemetry, value=telemetry)
-                        self.last_telemetry_kafka_time = now
-                        self.last_status = cur_status
-                    except Exception as e:
-                        print(f"[Kafka Send Telemetry Error]: {e}")
+                )
+
+                # Chế độ 1 (Có FE mở web): Đẩy đầy đủ Telemetry + 17 keypoints ở 10 Hz để vẽ Canvas
+                if self.streaming_enabled:
+                    self.video_relay.send_telemetry(telemetry)
+                # Chế độ 2 (Chạy ngầm 24/7 không có FE): Chỉ gửi Heartbeat nhẹ mỗi 5s (lược bỏ keypoints) cho Prometheus/Grafana
+                elif is_heartbeat_due:
+                    self.video_relay.send_telemetry(self._build_lightweight_telemetry(telemetry))
+
+                # Gửi Telemetry vào Kafka theo chu kỳ Heartbeat (5s) hoặc khi chuyển trạng thái/model
+                if is_heartbeat_due:
+                    self.last_telemetry_kafka_time = now
+                    self.last_status = cur_status
+                    self.last_model_key = cur_model
+                    if self.producer:
+                        try:
+                            self.producer.send(
+                                self.kafka_topic_telemetry,
+                                value=self._build_lightweight_telemetry(telemetry),
+                            )
+                        except Exception as e:
+                            print(f"[Kafka Send Telemetry Error]: {e}")
 
                 # Luôn kiểm tra và bắn Alert ngã tức thì (kể cả khi không có FE stream)
                 self._emit_alert_if_needed(b"", telemetry)

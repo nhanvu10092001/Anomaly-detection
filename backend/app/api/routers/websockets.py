@@ -137,6 +137,7 @@ async def websocket_telemetry_endpoint(websocket: WebSocket, device_id: str | No
     """Kênh song công truyền Telemetry Event-Driven (kèm 17 keypoints) tới Frontend và nhận lệnh điều khiển."""
     await ws_hub.register_alert_client(websocket)
     tel_queue = ws_hub.register_telemetry_client(websocket, device_id)
+    await ws_hub.sync_edge_streaming_state(device_id)
 
     async def receive_commands():
         try:
@@ -171,3 +172,4 @@ async def websocket_telemetry_endpoint(websocket: WebSocket, device_id: str | No
     finally:
         ws_hub.unregister_telemetry_client(websocket)
         ws_hub.unregister_alert_client(websocket)
+        await ws_hub.sync_edge_streaming_state(device_id)
