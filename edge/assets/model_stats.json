@@ -1,0 +1,23 @@
+{
+  "person_gate": {
+    "params": 28059,
+    "macs": 3683872,
+    "flops": 7367744,
+    "size_bytes": 55110,
+    "skipped_ops": 0
+  },
+  "yolov8n-pose": {
+    "params": 3307236,
+    "macs": 1147216200,
+    "flops": 2294432400,
+    "size_bytes": 3565912,
+    "skipped_ops": 0
+  },
+  "sdfa_classifier": {
+    "params": 52981,
+    "macs": 51490,
+    "flops": 102980,
+    "size_bytes": 116492,
+    "skipped_ops": 0
+  }
+}

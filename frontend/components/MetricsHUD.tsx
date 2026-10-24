@@ -24,7 +24,7 @@ export default function MetricsHUD({
   const stage0Lat = telemetry?.latency_stage0_ms ?? 0;
   const stage1Lat = telemetry?.latency_stage1_ms ?? 0;
   const stage2Lat = telemetry?.latency_stage2_ms ?? 0;
-  const activeKey = telemetry?.active_model_key || 'sdfa_classifier';
+  const activeKey = telemetry?.active_model_key || 'supervised_classifier';
   const persons = telemetry?.persons ?? [];
 
   const sumStages = Math.max(0.01, stage0Lat + stage1Lat + stage2Lat);
@@ -37,84 +37,7 @@ export default function MetricsHUD({
 
   return (
     <div className="flex flex-col gap-4 h-full">
-      {/* Khối 1: Hiệu năng xử lý thời gian thực */}
-      <section className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 flex flex-col gap-3.5">
-        <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
-          <h2 className="text-sm font-semibold text-zinc-100">
-            {t('Hiệu năng xử lý tại biên')}
-          </h2>
-          <span className="text-[11px] font-mono text-zinc-500">
-            ONNX Runtime INT8
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div className="bg-zinc-950/70 border border-zinc-800/90 rounded-md p-3">
-            <span className="text-xs text-zinc-400 block">{t('Tốc độ xử lý')}</span>
-            <div className="flex items-baseline gap-1.5 mt-1 font-mono tabular-nums">
-              <span className={`text-2xl font-bold ${fpsStatusColor}`}>
-                {fps.toFixed(1)}
-              </span>
-              <span className="text-xs text-zinc-500">FPS</span>
-            </div>
-          </div>
-
-          <div className="bg-zinc-950/70 border border-zinc-800/90 rounded-md p-3">
-            <span className="text-xs text-zinc-400 block">{t('Tổng độ trễ / frame')}</span>
-            <div className="flex items-baseline gap-1.5 mt-1 font-mono tabular-nums">
-              <span className="text-2xl font-bold text-zinc-100">
-                {totalLat.toFixed(1)}
-              </span>
-              <span className="text-xs text-zinc-500">ms</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Thanh phân rã độ trễ (Latency Breakdown) */}
-        <div className="flex flex-col gap-2 pt-0.5">
-          <div className="h-1.5 w-full rounded-full bg-zinc-950 overflow-hidden flex border border-zinc-800">
-            <div
-              style={{ width: `${s0Pct}%` }}
-              className="bg-zinc-500 transition-all duration-300"
-              title={`Stage 0 Gate: ${stage0Lat.toFixed(2)} ms`}
-            />
-            <div
-              style={{ width: `${s1Pct}%` }}
-              className="bg-blue-500 transition-all duration-300"
-              title={`Stage 1 YOLOv8n-Pose: ${stage1Lat.toFixed(1)} ms`}
-            />
-            <div
-              style={{ width: `${s2Pct}%` }}
-              className="bg-emerald-500 transition-all duration-300"
-              title={`Stage 2 Temporal: ${stage2Lat.toFixed(2)} ms`}
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5 text-xs font-mono tabular-nums">
-            <div className="flex items-center justify-between text-zinc-400">
-              <span className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-xs bg-zinc-500 inline-block" />
-                Stage 0 (Person Gate)
-              </span>
-              <span className="text-zinc-200">{stage0Lat.toFixed(2)} ms</span>
-            </div>
-            <div className="flex items-center justify-between text-zinc-400">
-              <span className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-xs bg-blue-500 inline-block" />
-                Stage 1 (YOLOv8n-Pose)
-              </span>
-              <span className="text-zinc-200">{stage1Lat.toFixed(1)} ms</span>
-            </div>
-            <div className="flex items-center justify-between text-zinc-400">
-              <span className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-xs bg-emerald-500 inline-block" />
-                Stage 2 (SDFA SGCN + Sep-TCN)
-              </span>
-              <span className="text-zinc-200">{stage2Lat.toFixed(2)} ms</span>
-            </div>
-          </div>
-        </div>
-      </section>
+      
 
       {/* Khối 2: Cấu hình Mô hình phát hiện ngã (Stage 2 Hot-Switch) */}
       <section className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 flex flex-col gap-3">
@@ -237,6 +160,21 @@ export default function MetricsHUD({
                     <span>{t('Điểm bất thường:')} <strong className="text-zinc-200">{p.anomaly_score.toFixed(4)}</strong></span>
                     <span>{t('Cửa sổ đệm:')} {p.buffer_len}/30 {t('mẫu')} ({bufPct}%)</span>
                   </div>
+
+                  {p.raw_score !== undefined && (
+                    <div className="mt-1 flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-500">
+                      <span>
+                        {t('Điểm thô:')} {p.raw_score.toFixed(3)} × {t('hệ số tư thế')} {(p.posture_factor ?? 1).toFixed(2)}
+                      </span>
+                      {p.over_count !== undefined && (
+                        <span className="flex items-center gap-1.5" title={`${t('Chống nhiễu:')} ${p.over_count}/${p.debounce_window ?? 5} (${t('cần')} ${p.debounce_min ?? 3})`}>
+                          {Array.from({ length: p.debounce_window ?? 5 }).map((_, i) => (
+                            <span key={i} className={`w-1.5 h-1.5 rounded-full ${i < (p.over_count ?? 0) ? 'bg-red-500' : 'bg-zinc-700'}`} />
+                          ))}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}

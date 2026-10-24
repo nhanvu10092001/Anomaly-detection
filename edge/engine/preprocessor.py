@@ -190,19 +190,7 @@ class PosePreprocessor:
         torso_vec = (mid_hip - mid_shoulder) / max(torso_size, 22.0)
 
         # 3. Nội suy giải phẫu học cho khớp gối (13, 14) và cổ chân (15, 16)
-        legs_stretched_horiz = any(
-            is_valid(k_i, 0.20)
-            and abs(float(pts[k_i, 0] - mid_hip[0])) > 0.60 * max(raw_torso_size, 20.0)
-            and float(pts[k_i, 1] - mid_hip[1]) < 0.45 * max(raw_torso_size, 20.0)
-            for k_i in (13, 14, 15, 16)
-        )
-        strict_upright_torso = (
-            upper_upright
-            and head_above_shoulder
-            and not legs_stretched_horiz
-            and (raw_torso_size >= 0.48 * max_dist)
-            and (abs(torso_dx) < 0.65 * max(raw_torso_size, 15.0))
-        )
+        strict_upright_torso = upper_upright and (abs(torso_dx) < 0.65 * max(raw_torso_size, 15.0))
         for hip_i, knee_i, ank_i in ((11, 13, 15), (12, 14, 16)):
             hip_pt = pts[hip_i]
             knee_missing = not is_valid(knee_i, 0.30)
@@ -275,7 +263,6 @@ class PosePreprocessor:
 
         frm_standing = (
             (sh[:, 1] < -0.55)
-            & (np.abs(sh[:, 0]) < 0.48)
             & (head_y < sh[:, 1] + 0.08)
             & (head_y < -0.58)
             & (knee[:, 1] > -0.10)
@@ -375,35 +362,13 @@ class PosePreprocessor:
             ):
                 return 0.06
 
-            # 2. Đã nằm hoặc ngả lưng sâu sẵn từ đầu cửa sổ (đang nằm nghỉ / trở mình / lăn qua lăn lại trên giường/sàn)
-            already_lying_start = (
-                float(np.median(sh_y_med3[:head_k])) > -0.58
-                or float(np.median(np.abs(sh_x_med3[:head_k]))) > 0.56
-                or float(np.median(head_y_med3[:head_k])) > -0.60
-                or float(np.median(ank_y_med3[:head_k] - head_y_med3[:head_k])) < 0.90
-                or (
-                    float(np.median(ank_y_med3[:head_k])) < 0.30
-                    and float(np.median(sh_y_med3[:head_k])) > -0.72
-                )
-            )
-            if already_lying_start and int(np.sum(frm_standing[:head_k])) < 3:
-                return 0.05
-
-            # 2b. Đang nằm và lăn người qua lại từ bên này sang bên kia (trục thân ngang sh_x đảo chiều mạnh qua tâm)
-            lateral_roll_over = (
-                float(np.max(sh_x_med3)) > 0.52
-                and float(np.min(sh_x_med3)) < -0.52
-                and int(np.sum(frm_standing)) < 5
-            )
-            sh_x_path = float(np.sum(np.abs(np.diff(sh_x_med3))))
-            sh_x_net = float(abs(sh_x_med3[-1] - sh_x_med3[0]))
-            oscillating_on_ground = (
-                float(np.median(ank_y_med3)) < 0.55
-                and int(np.sum(frm_standing)) < 4
-                and sh_x_path > max(0.65, 1.45 * sh_x_net + 0.35)
-            )
-            if lateral_roll_over or oscillating_on_ground:
-                return 0.05
+            # 2. Đã nằm hoặc ngả lưng sâu sẵn từ đầu cửa sổ (đang nằm nghỉ / trở mình trên giường/sofa)
+            if (
+                (float(np.median(sh_y_med3[:head_k])) > -0.58 or float(np.median(np.abs(sh_x_med3[:head_k]))) > 0.58)
+                and drop_sh_y < 0.36
+                and v4_sh < 0.38
+            ):
+                return 0.06
 
             # 3. Tư thế tĩnh hoặc hạ người nằm xuống từ từ có kiểm soát (vận tốc rơi tức thời trong 0.4s thấp)
             if (
@@ -442,13 +407,6 @@ class PosePreprocessor:
 
     @classmethod
     def is_upright_standing_window(cls, window_30x34: np.ndarray) -> bool:
-        if window_30x34 is None or len(window_30x34) == 0:
-            return False
-        w = np.asarray(window_30x34, dtype=np.float32).reshape(-1, 17, 2)
-        sh_y = 0.5 * (w[:, 5, 1] + w[:, 6, 1])
-        sh_x = 0.5 * (w[:, 5, 0] + w[:, 6, 0])
-        if float(np.median(sh_y[:10])) > -0.58 or float(np.median(np.abs(sh_x[:10]))) > 0.56:
-            return False
         return cls.compute_upright_posture_factor(window_30x34) < 0.5
 
     def create_sliding_windows(self, sequence: np.ndarray, step: int = 1) -> np.ndarray:

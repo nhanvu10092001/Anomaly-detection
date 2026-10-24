@@ -46,7 +46,7 @@ class ModelManager:
 
     def infer_reconstruction(self, window_30x34: np.ndarray) -> tuple[float, float]:
         """
-        Suy luận xác suất té ngã bằng mô hình SDFA (SGCN + Sep-TCN) Fall Classifier ONNX Runtime INT8:
+        Suy luận xác suất té ngã bằng mô hình Supervised 1D-CNN Classifier ONNX Runtime INT8:
         Trả về trực tiếp xác suất ngã p trong [0, 1] và độ trễ suy luận (ms).
         """
         t0 = time.perf_counter()

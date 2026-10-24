@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 
 export interface TrackedPersonTelemetry {
   track_id: number;
@@ -9,6 +9,11 @@ export interface TrackedPersonTelemetry {
   buffer_len: number;
   bbox: [number, number, number, number];
   keypoints?: [number, number][];
+  raw_score?: number;
+  posture_factor?: number;
+  over_count?: number;
+  debounce_min?: number;
+  debounce_window?: number;
 }
 
 export interface TelemetryData {
@@ -33,6 +38,19 @@ export interface TelemetryData {
   active_model_name: string;
   model_size: string;
   available_models?: Record<string, { name: string; size_str: string; threshold: number }>;
+  ram_mb?: number;
+  ram_percent?: number;
+  model_stats?: Record<string, { params?: number; macs?: number; flops?: number; size_bytes?: number }>;
+}
+
+export interface PerfSample {
+  ts: number;
+  total: number;
+  s0: number;
+  s1: number;
+  s2: number;
+  fps: number;
+  ram?: number;
 }
 
 export interface FallAlert {
@@ -67,10 +85,10 @@ export interface ModelInfo {
 }
 
 const DEFAULT_MODELS: Record<string, ModelInfo> = {
-  sdfa_classifier: {
-    name: 'SDFA SGCN + Sep-TCN Fall Classifier INT8 (ONNX Runtime)',
-    size_str: '113.8 KB',
-    threshold: 0.645,
+  supervised_classifier: {
+    name: 'Supervised 1D-CNN Classifier INT8 (ONNX Runtime)',
+    size_str: '94.7 KB',
+    threshold: 0.58,
   },
 };
 
@@ -79,6 +97,7 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
   const [streamFps, setStreamFps] = useState<number>(0);
   const [telemetry, setTelemetry] = useState<TelemetryData | null>(null);
   const [scoreHistory, setScoreHistory] = useState<number[]>([]);
+  const [perfHistory, setPerfHistory] = useState<PerfSample[]>([]);
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [cameraState, setCameraState] = useState<CameraState>('starting');
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -90,6 +109,7 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
   const [reconnectToken, setReconnectToken] = useState<number>(0);
   const [lastTelemetryAt, setLastTelemetryAt] = useState<number>(0);
   const [edgeOnline, setEdgeOnline] = useState<boolean>(false);
+  const lastTelemetryRef = useRef<number>(0);
   const [telemetryWsUp, setTelemetryWsUp] = useState<boolean>(false);
   const [videoWsUp, setVideoWsUp] = useState<boolean>(false);
 
@@ -230,7 +250,21 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
 
           const data: TelemetryData = parsed;
           setTelemetry(data);
-          setLastTelemetryAt(Date.now());
+          const nowMs = Date.now();
+          lastTelemetryRef.current = nowMs;
+          setLastTelemetryAt(nowMs);
+          setEdgeOnline(true);
+          setPerfHistory((prev) =>
+            [...prev, {
+              ts: Date.now(),
+              total: data.latency_total_ms ?? 0,
+              s0: data.latency_stage0_ms ?? 0,
+              s1: data.latency_stage1_ms ?? 0,
+              s2: data.latency_stage2_ms ?? 0,
+              fps: data.fps ?? 0,
+              ram: data.ram_mb
+            }].slice(-120)
+          );
           if (data.camera_connected === false) {
             setCameraState('error');
             setCameraError('Thiết bị biên chưa nhận được tín hiệu từ camera vật lý (/dev/video0)');
@@ -271,10 +305,11 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
   // Edge được coi là offline nếu > 3s không có telemetry mới
   useEffect(() => {
     const id = setInterval(() => {
-      setEdgeOnline(lastTelemetryAt > 0 && Date.now() - lastTelemetryAt < 3000);
+      const last = lastTelemetryRef.current;
+      setEdgeOnline(last > 0 && Date.now() - last < 3000);
     }, 1000);
     return () => clearInterval(id);
-  }, [lastTelemetryAt]);
+  }, []);
 
   const setEventStatus = useCallback(
     async (eventId: string, status: NonNullable<FallAlert['status']>) => {
@@ -333,6 +368,7 @@ export function useWebSocketStream(initialBackendUrl: string = 'http://localhost
     streamFps,
     telemetry,
     scoreHistory,
+    perfHistory,
     isConnected,
     cameraState,
     cameraError,

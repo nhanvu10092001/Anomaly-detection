@@ -1,4 +1,6 @@
+
 import argparse, json, math, time, urllib.request
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -6,11 +8,8 @@ from websockets.sync.client import connect
 
 W, H = 640, 480
 MODELS = {
-    "supervised_classifier": {
-        "name": "Supervised 1D-CNN Classifier INT8 (ONNX Runtime)",
-        "size_str": "94.7 KB",
-        "threshold": 0.58,
-    },
+    "supervised_classifier": {"name": "Supervised 1D-CNN Classifier INT8", "size_str": "94.7 KB", "threshold": 0.45},
+    "pruned_student": {"name": "Pruned Student 1D-CNN AutoEncoder INT8", "size_str": "43.0 KB", "threshold": 0.066803},
 }
 
 
@@ -34,6 +33,14 @@ def make_frame(t, fallen, label):
     return buf.tobytes(), cx
 
 
+def load_model_stats():
+    """Dùng số đo thật nếu đã chạy ml_pipeline/measure_model_stats.py; không có thì để trống (dashboard hiện '—')."""
+    try:
+        return json.loads((Path(__file__).resolve().parent.parent / "edge" / "assets" / "model_stats.json").read_text())
+    except Exception:
+        return {}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--backend", default="localhost:8000")
@@ -49,6 +56,7 @@ def main():
         from kafka import KafkaProducer
         producer = KafkaProducer(bootstrap_servers=a.kafka.split(","), value_serializer=lambda v: json.dumps(v).encode())
 
+    model_stats = load_model_stats()
     state = {"model": "supervised_classifier"}
     t0, last_alert, fall_done = time.time(), 0.0, False
     with connect(f"ws://{a.backend}/ws/edge-feed/{a.device}", open_timeout=5) as ws:
@@ -65,10 +73,13 @@ def main():
             tel = {
                 "timestamp": time.time(), "device_id": a.device, "camera_connected": True,
                 "status": "FALL_DETECTED" if fallen else "NORMAL", "anomaly_score": round(score, 4), "threshold": m["threshold"],
-                "fps": 10.0, "latency_total_ms": 34.2, "latency_stage0_ms": 0.6, "latency_stage1_ms": 29.7, "latency_stage2_ms": 0.12,
+                "fps": round(9.7 + 0.3 * math.sin(t), 1), "latency_total_ms": round(15.8 + 2 * math.sin(t * 2), 2), "latency_stage0_ms": 0.46,
+                "latency_stage1_ms": round(15.26 + 2 * math.sin(t * 2), 2), "latency_stage2_ms": 0.08,
+                "ram_mb": round(612 + 8 * math.sin(t / 5) + t * 0.05, 1), "ram_percent": 38.5, "model_stats": model_stats,
                 "stage0_person_present": True, "stage0_prob": 0.97, "person_count": 1,
                 "persons": [{"track_id": 1, "status": "FALL_DETECTED" if fallen else "NORMAL", "anomaly_score": round(score, 4),
-                             "buffer_len": 30, "bbox": [cx - 70, 130, cx + 70, 380], "keypoints": skeleton(cx, 250, fallen)}],
+                             "buffer_len": 30, "raw_score": round(score / (0.95 if fallen else 0.3), 4), "posture_factor": 0.95 if fallen else 0.3,
+                             "over_count": 5 if fallen else 0, "debounce_min": 3, "debounce_window": 5, "bbox": [cx - 70, 130, cx + 70, 380], "keypoints": skeleton(cx, 250, fallen)}],
                 "active_model_key": state["model"], "active_model_name": m["name"], "model_size": m["size_str"], "available_models": MODELS,
             }
             ws.send(frame)

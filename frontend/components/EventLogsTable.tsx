@@ -203,7 +203,7 @@ export default function EventLogsTable({
                       </span>
                     </td>
                     <td className="py-2.5 px-3.5 font-mono text-zinc-400 whitespace-nowrap">
-                      {item.model_used || 'sdfa_classifier'}
+                      {item.model_used || 'supervised_classifier'}
                     </td>
                     <td className="py-2.5 px-3.5">
                       {resolvedSnap ? (
