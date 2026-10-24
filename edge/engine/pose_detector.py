@@ -17,8 +17,9 @@ TRACK_PALETTE = [
 
 class PoseDetector:
     """
-    Stage 1A Pose Detector:
-    Trích xuất 17 keypoints theo chuẩn COCO cho đa người (Multi-Person) và vẽ khung xương.
+    Stage 1A Pose Detector (Pure ONNX Runtime INT8):
+    Trích xuất 17 keypoints theo chuẩn COCO cho đa người (Multi-Person) bằng ONNX Runtime thuần,
+    hoàn toàn độc lập, không phụ thuộc vào PyTorch hay Ultralytics.
     """
 
     SKELETON_PAIRS = [
@@ -28,16 +29,52 @@ class PoseDetector:
         (11, 13), (13, 15), (12, 14), (14, 16),   # Chân
     ]
 
-    def __init__(self, model_path: str, conf_thresh: float, device: str, imgsz: int, resolve_asset_path_fn=None):
-        self.model_path = resolve_asset_path_fn(model_path) if resolve_asset_path_fn else model_path
+    def __init__(
+        self,
+        model_path: str,
+        conf_thresh: float = 0.35,
+        device: str = "cpu",
+        imgsz: int = 320,
+        resolve_asset_path_fn=None,
+    ):
+        resolved = resolve_asset_path_fn(model_path) if resolve_asset_path_fn else model_path
+        if not os.path.exists(resolved):
+            # Fallback nếu đường dẫn là file .pt thì trỏ sang bản ONNX INT8 tương ứng
+            alt_onnx = resolved.replace(".pt", "_int8.onnx") if resolved.endswith(".pt") else resolved + "_int8.onnx"
+            if os.path.exists(alt_onnx):
+                resolved = alt_onnx
+
+        self.model_path = resolved
+        if not self.model_path.lower().endswith(".onnx"):
+            raise ValueError(f"PoseDetector chỉ hỗ trợ ONNX Runtime. Nhận đường dẫn không hợp lệ: {self.model_path}")
+
         self.is_int8 = "int8" in self.model_path.lower()
-        self.conf_thresh = conf_thresh
+        self.conf_thresh = float(conf_thresh)
+        self.iou_thresh = 0.45
         self.device = device
-        self.imgsz = imgsz
-        self.model = YOLO(self.model_path, task="pose")
+
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        opts.intra_op_num_threads = 2
+
+        self.session = ort.InferenceSession(
+            self.model_path,
+            sess_options=opts,
+            providers=["CPUExecutionProvider"]
+        )
+        inp = self.session.get_inputs()[0]
+        self.input_name = inp.name
+
+        # Xác định kích thước đầu vào [1, 3, H, W]
+        in_h, in_w = inp.shape[2], inp.shape[3]
+        fallback = int(imgsz) if imgsz else 320
+        self.input_h = in_h if isinstance(in_h, int) else fallback
+        self.input_w = in_w if isinstance(in_w, int) else fallback
+        self.imgsz = self.input_w
+
         print(
-            f"✓ [PoseDetector]: Đã kích hoạt Model 1: {os.path.basename(self.model_path)} "
-            f"({'Quantized INT8 ONNX' if self.is_int8 else 'FP32'}) | device={self.device} | imgsz={self.imgsz}"
+            f"✓ [PoseDetector - ONNX Runtime]: Đã kích hoạt Model 1: {os.path.basename(self.model_path)} "
+            f"({'Quantized INT8 ONNX' if self.is_int8 else 'FP32 ONNX'}) | CPUExecutionProvider | input={self.input_w}x{self.input_h}"
         )
 
     def detect_multi(self, frame: np.ndarray) -> tuple[list[dict], float]:
