@@ -76,6 +76,52 @@ def run_supervised_pipeline(
         else x_test_fall_raw
     )
 
+    # Bổ sung các cửa sổ té ngã từ các clip URFD ngắn (55-85 frames = 18-28 mẫu @ 10Hz) trong edge/data/ur_fall_dataset
+    urfall_dir = "edge/data/ur_fall_dataset"
+    if os.path.exists(urfall_dir):
+        import glob
+        from edge.engine.pose_detector import PoseDetector
+        from edge.yaml_config import resolve_asset_path
+
+        urfall_gt = _prep_mod.parse_urfall_csv(os.path.join(urfall_dir, "urfall-cam0-falls.csv"))
+        detector = PoseDetector(
+            model_path="edge/assets/checkpoints/yolov8n-pose_int8.onnx",
+            conf_thresh=0.25,
+            imgsz=320,
+            resolve_asset_path_fn=resolve_asset_path,
+        )
+        prep_inst = PosePreprocessor(window_size=30)
+        short_ur_falls = []
+        ur_adl_normals = []
+        for vpath in sorted(glob.glob(os.path.join(urfall_dir, "*.mp4"))):
+            base_name = os.path.splitext(os.path.basename(vpath))[0]
+            is_adl = base_name.startswith("adl-")
+            clip_id = base_name.replace("-cam0", "").replace("-cam1", "")
+            gt_dict = urfall_gt.get(clip_id, {})
+            tracks = _prep_mod.extract_video_features_by_track(
+                vpath, detector, prep_inst, person_gate=None
+            )
+            for _, (feats, frames) in tracks.items():
+                if len(feats) >= 12:
+                    p_feats = [feats[0]] * 18 + feats
+                    p_frames = [frames[0]] * 18 + frames
+                    for i in range(0, len(p_feats) - 30 + 1, 1):
+                        w = np.array(p_feats[i : i + 30], dtype=np.float32)
+                        lbls = [gt_dict.get(f, -1) for f in p_frames[i : i + 30]]
+                        if is_adl:
+                            ur_adl_normals.append(w)
+                            ur_adl_normals.append(_flip_window_34(w))
+                        elif sum(1 for l in lbls if l in (0, 1)) >= 6 and _is_valid_fall_window(w):
+                            short_ur_falls.append(w)
+        if ur_adl_normals:
+            ur_adl_arr = np.array(ur_adl_normals, dtype=np.float32)
+            x_train_norm = np.concatenate([x_train_norm, ur_adl_arr], axis=0)
+            print(f"-> Đã bổ sung {len(ur_adl_arr)} cửa sổ Normal từ các video URFD (adl-* & pre-fall) vào tập Train Normal.")
+        if short_ur_falls:
+            short_ur_arr = np.array(short_ur_falls, dtype=np.float32)
+            all_fall = np.concatenate([all_fall, short_ur_arr, short_ur_arr], axis=0)
+            print(f"-> Đã bổ sung {len(short_ur_arr)} cửa sổ té ngã từ các video URFD vào tập Fall.")
+
     # 1. Lọc sạch tập Fall: loại bỏ các cửa sổ đã nằm sẵn / lăn qua lăn lại / tĩnh nhiễu khỏi nhãn Fall
     valid_fall_mask = np.array([_is_valid_fall_window(w) for w in all_fall], dtype=bool)
     rejected_fall = all_fall[~valid_fall_mask]
@@ -167,7 +213,7 @@ def run_supervised_pipeline(
     model = SDFAFallClassifier().to(device)
     n_params = sum(p.numel() for p in model.parameters())
     raw_ratio = len(x_train_norm) / max(1, len(x_train_fall))
-    pos_w_val = float(min(0.90, max(0.65, np.sqrt(raw_ratio) * 0.55)))
+    pos_w_val = float(min(1.65, max(1.15, np.sqrt(raw_ratio) * 0.55)))
     pos_weight = torch.tensor([pos_w_val], dtype=torch.float32).to(device)
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=3e-4)

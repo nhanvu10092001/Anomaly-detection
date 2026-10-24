@@ -297,8 +297,16 @@ class InferencePipeline:
                 st.buffer.append(norm_vec)
                 st.last_sample_time = now
 
-                if len(st.buffer) == self.window_size:
-                    win_arr = np.array(st.buffer, dtype=np.float32)
+                if len(st.buffer) >= 12:
+                    if len(st.buffer) < self.window_size:
+                        pad_n = self.window_size - len(st.buffer)
+                        buf_arr = np.asarray(st.buffer, dtype=np.float32)
+                        win_arr = np.concatenate(
+                            [np.repeat(buf_arr[:1], pad_n, axis=0), buf_arr],
+                            axis=0,
+                        )
+                    else:
+                        win_arr = np.array(st.buffer, dtype=np.float32)
                     raw_score, lat_s2 = self.model_manager.infer_reconstruction(win_arr)
                     posture_factor = PosePreprocessor.compute_upright_posture_factor(win_arr)
                     st.last_anomaly_score = float(raw_score) * float(posture_factor)

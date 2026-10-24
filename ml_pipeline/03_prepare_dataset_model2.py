@@ -709,12 +709,18 @@ def prepare_model2_dataset(
         gt_dict = urfall_gt.get(clip_id, {})
 
         for tid, (feats, frames) in tracks_data.items():
-            if len(feats) < 30:
+            if len(feats) < 12:
                 continue
 
-            # Phân loại sliding window trên chuỗi của riêng Track ID này
+            # Với các clip URFD ngắn (55-85 frames = 18-28 mẫu @ 10Hz) hoặc ngã sớm ở đầu video,
+            # đệm tư thế đứng ban đầu (feats[0]) vào trước để đủ cửa sổ 30 frames
             is_adl_clip = base_name.startswith("adl-")
-            win_step = 1 if is_adl_clip else 2
+            if not is_adl_clip and len(feats) < 38:
+                feats = [feats[0]] * 16 + feats
+                frames = [frames[0]] * 16 + frames
+
+            # Phân loại sliding window trên chuỗi của riêng Track ID này
+            win_step = 1 if (is_adl_clip or len(feats) < 45) else 2
             for i in range(0, len(feats) - 30 + 1, win_step):
                 w = np.array(feats[i : i + 30], dtype=np.float32)
                 lbls = [gt_dict.get(f, -1) for f in frames[i : i + 30]]
@@ -728,7 +734,7 @@ def prepare_model2_dataset(
                         for sc_aug in (0.94, 1.06):
                             ur_train_normal.append(np.clip(w * sc_aug, -3.0, 3.0).astype(np.float32))
                             ur_train_normal.append(np.clip(w_flip_34 * sc_aug, -3.0, 3.0).astype(np.float32))
-                elif sum(1 for l in lbls if l in (0, 1)) >= 8 and _is_valid_fall_window(w):
+                elif sum(1 for l in lbls if l in (0, 1)) >= 6 and _is_valid_fall_window(w):
                     ur_test_fall.append(w)
                     ur_test_fall.append(w_flip_34)
 

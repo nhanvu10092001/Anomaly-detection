@@ -35,7 +35,7 @@ person_gate_grace_sec: 1.0
 
 # Stage 1A: Multi-Person Pose Estimation (YOLOv8n-pose ONNX INT8 @ 320x320)
 pose_model_path: assets/checkpoints/yolov8n-pose_int8.onnx
-pose_conf_thresh: 0.6
+pose_conf_thresh: 0.8
 pose_imgsz: 320
 pose_device: cpu
 
@@ -51,5 +51,5 @@ anomaly_models:
     name: SDFA SGCN + Sep-TCN Fall Classifier INT8 (ONNX Runtime)
     path: assets/checkpoints/sdfa_fall_net_int8.onnx
     size_str: 113.8 KB
-    threshold: 0.645000
+    threshold: 0.630000
 
