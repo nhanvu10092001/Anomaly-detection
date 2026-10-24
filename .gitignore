@@ -219,7 +219,6 @@ __marimo__/
 
 *.pt
 *.npz
-*.onnx
 *.data
 runs
 *.csv
@@ -227,3 +226,45 @@ runs
 *.jpg
 aiot.db
 datasets/*
+
+# Allow edge assets, checkpoints, and model files
+!edge/assets/
+!edge/assets/**
+!frontend/lib/
+!frontend/lib/**
+.DS_Store
+docs
+*.zip
+*.pdf
+*.png
+
+
+# ===== Bổ sung cho dự án AIoT =====
+# Môi trường ảo Python (mọi tên: .venv, .venv311, .venv312, venv39...)
+.venv*/
+venv*/
+**/site-packages/
+# Node
+node_modules/
+.next/
+out/
+# Dữ liệu và volume của Kafka / Postgres / MinIO
+kafka-data/
+kafka_data/
+kafka-logs/
+postgres-data/
+pgdata/
+minio-data/
+minio_data/
+*.log
+# Dữ liệu huấn luyện và video mẫu
+edge/data/
+ml_pipeline/data/
+# Cấu hình cá nhân và file rác của macOS
+.env*
+!.env.example
+.claude/settings.local.json
+**/.DS_Store
+__MACOSX/
+# Giữ ảnh tĩnh của frontend (rule *.png phía trên đang chặn)
+!frontend/public/**

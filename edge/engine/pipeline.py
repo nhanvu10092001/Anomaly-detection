@@ -1,6 +1,11 @@
+from __future__ import annotations
 import os
 import time
+import threading
 import collections
+import json
+from pathlib import Path
+
 import numpy as np
 import cv2
 
@@ -8,6 +13,40 @@ from .pose_detector import PoseDetector
 from .preprocessor import PosePreprocessor
 from .person_gate import PersonPresenceGate
 from .tracker import PersonTracker, TrackedPerson
+
+
+_RAM_CACHE = {"t": 0.0, "rss": 0.0, "pct": 0.0}
+
+
+def _ram_usage() -> tuple[float, float]:
+    """RAM của tiến trình Edge (MB) và % RAM hệ thống; cache 1 giây để không tốn CPU ở 10 Hz."""
+    now = time.time()
+    if now - _RAM_CACHE["t"] < 1.0:
+        return _RAM_CACHE["rss"], _RAM_CACHE["pct"]
+    rss, pct = 0.0, 0.0
+    try:
+        import psutil
+        rss = psutil.Process(os.getpid()).memory_info().rss / 1048576.0
+        pct = float(psutil.virtual_memory().percent)
+    except Exception:
+        try:  # dự phòng khi không có psutil (Linux: ru_maxrss tính bằng KB, là mức đỉnh)
+            import resource
+            rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+        except Exception:
+            pass
+    _RAM_CACHE.update(t=now, rss=rss, pct=pct)
+    return rss, pct
+
+
+def _load_model_stats() -> dict:
+    """Đọc edge/assets/model_stats.json (sinh bởi ml_pipeline/measure_model_stats.py); thiếu thì trả {}."""
+    try:
+        return json.loads((Path(__file__).resolve().parent.parent / "assets" / "model_stats.json").read_text())
+    except Exception:
+        return {}
+
+
+_MODEL_STATS = _load_model_stats()
 
 
 class PersonTrackState:
@@ -88,6 +127,12 @@ class InferencePipeline:
         self.video_source = 0 if video_source is None else video_source
         self.cap: cv2.VideoCapture | None = None
         self._last_cam_retry: float = 0.0
+        # --- Trạng thái dùng chung giữa luồng camera 60 Hz và luồng AI 10 Hz ---
+        self._cap_lock = threading.Lock()      # bảo vệ cap.read()/mở lại camera
+        self._frame_lock = threading.Lock()    # bảo vệ frame mới nhất
+        self._latest_raw_frame: np.ndarray | None = None
+        self._latest_cam_ok: bool = False
+        self.stream_fps_timestamps = collections.deque(maxlen=60)
         self._open_camera()
 
     def _open_camera(self) -> bool:
@@ -121,6 +166,62 @@ class InferencePipeline:
 
         self.cap = None
         return False
+
+    def capture_raw_frame(self) -> tuple[np.ndarray | None, bool]:
+        """Đọc 1 frame thô từ camera (gọi bởi luồng camera 60 Hz). Trả về (frame, camera_ok)."""
+        with self._cap_lock:
+            now = time.time()
+            if self.cap is None or not self.cap.isOpened():
+                if (now - self._last_cam_retry) >= 2.0:
+                    self._last_cam_retry = now
+                    self._open_camera()
+
+            cap = self.cap
+            if cap is not None and cap.isOpened():
+                ret, frame = cap.read()
+                if ret and frame is not None:
+                    h, w = frame.shape[:2]
+                    if w != 640 or h != 480:
+                        frame = cv2.resize(frame, (640, 480))
+                    with self._frame_lock:
+                        self._latest_raw_frame = frame
+                        self._latest_cam_ok = True
+                    self.stream_fps_timestamps.append(now)
+                    return frame, True
+                # Mất camera (hoặc hết file video) -> đóng để chu kỳ sau tự mở lại
+                try:
+                    cap.release()
+                except Exception:
+                    pass
+                self.cap = None
+
+        with self._frame_lock:
+            self._latest_raw_frame = None
+            self._latest_cam_ok = False
+        return None, False
+
+    def get_latest_raw_frame(self) -> tuple[np.ndarray | None, bool]:
+        """Lấy frame mới nhất đã đọc bởi luồng camera (không chặn, không đọc camera)."""
+        with self._frame_lock:
+            return self._latest_raw_frame, self._latest_cam_ok
+
+    def encode_jpeg(self, frame: np.ndarray | None, quality: int = 75) -> bytes:
+        """Mã hóa 1 frame thành JPEG để stream lên Frontend."""
+        if frame is None:
+            return b""
+        ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, int(quality)])
+        return buf.tobytes() if ok else b""
+
+    def reset_stream_fps(self) -> None:
+        """Xóa bộ đếm FPS của luồng camera (gọi khi Frontend ngừng xem)."""
+        self.stream_fps_timestamps.clear()
+
+    def _stream_fps(self) -> float:
+        ts = list(self.stream_fps_timestamps)
+        if len(ts) < 2 or (time.time() - ts[-1]) > 1.0:
+            return 0.0
+        span = ts[-1] - ts[0]
+        return (len(ts) - 1) / span if span > 0 else 0.0
 
     def render_snapshot_jpeg(self, fallback_jpeg: bytes = b"") -> bytes:
         """
@@ -201,6 +302,8 @@ class InferencePipeline:
                     raw_score, lat_s2 = self.model_manager.infer_reconstruction(win_arr)
                     posture_factor = PosePreprocessor.compute_upright_posture_factor(win_arr)
                     st.last_anomaly_score = float(raw_score) * float(posture_factor)
+                    st.last_raw_score = float(raw_score)
+                    st.last_posture_factor = float(posture_factor)
                     st.last_lat_stage2 = float(lat_s2)
                     lat_stage2_total += float(lat_s2)
 
@@ -231,6 +334,11 @@ class InferencePipeline:
                 "buffer_len": len(st.buffer),
                 "bbox": tp.bbox,
                 "keypoints": kps_xy,
+                "raw_score": round(float(getattr(st, "last_raw_score", 0.0)), 6),
+                "posture_factor": round(float(getattr(st, "last_posture_factor", 1.0)), 4),
+                "over_count": int(sum(st.recent_over)),
+                "debounce_min": int(st.debounce_min),
+                "debounce_window": int(st.debounce_window),
             })
 
         stale_ids = [
@@ -298,6 +406,7 @@ class InferencePipeline:
             jpeg_bytes = b""
 
         model_info = self.model_manager.get_model_info()
+        ram_mb, ram_pct = _ram_usage()
         telemetry = {
             "timestamp": now,
             "camera_connected": camera_connected,
@@ -317,42 +426,49 @@ class InferencePipeline:
             "active_model_name": model_info["name"],
             "model_size": model_info["size_str"],
             "available_models": self.model_manager.AVAILABLE_MODELS,
+            "ram_mb": round(ram_mb, 1),
+            "ram_percent": round(ram_pct, 1),
+            "model_stats": _MODEL_STATS,
         }
         return jpeg_bytes, telemetry
 
-    def process_frame(self) -> tuple[bytes, dict]:
-        """Đọc 1 frame trực tiếp từ camera thực tế tại Edge và chạy qua pipeline 3 tầng."""
+    def process_frame(
+        self,
+        raw_frame: np.ndarray | None = None,
+        camera_connected: bool | None = None,
+        encode_output_jpeg: bool = True,
+    ) -> tuple[bytes, dict]:
+        """
+        Chạy pipeline 3 tầng trên 1 frame.
+        - Có truyền raw_frame (kiểu mới): dùng frame do luồng camera cung cấp.
+        - Không truyền gì (kiểu cũ): tự đọc 1 frame từ camera.
+        """
         t_start = time.perf_counter()
         now = time.time()
 
-        if self.cap is None or not self.cap.isOpened():
-            if (now - self._last_cam_retry) >= 2.0:
-                self._last_cam_retry = now
-                self._open_camera()
+        if raw_frame is None and camera_connected is None:
+            raw_frame, camera_connected = self.capture_raw_frame()
 
-        if self.cap is not None and self.cap.isOpened():
-            ret, raw_frame = self.cap.read()
-            if ret and raw_frame is not None:
-                h, w = raw_frame.shape[:2]
-                if w != 640 or h != 480:
-                    raw_frame = cv2.resize(raw_frame, (640, 480))
-                return self._run_3stage_on_frame(raw_frame, now, t_start)
-            else:
-                # Mất kết nối với camera vật lý -> đóng để chu kỳ sau tự động mở lại
-                self.cap.release()
-                self.cap = None
+        if raw_frame is not None and camera_connected:
+            # copy để luồng camera ghi đè frame mới không ảnh hưởng frame đang suy luận
+            jpeg_bytes, telemetry = self._run_3stage_on_frame(raw_frame.copy(), now, t_start)
+            stream_fps = self._stream_fps()
+            if stream_fps > 0:
+                telemetry["fps"] = round(float(stream_fps), 1)
+        else:
+            jpeg_bytes, telemetry = self._finalize_output(
+                raw_frame=None,
+                is_fall=False,
+                anomaly_score=0.0,
+                lat_stage0=0.0,
+                lat_stage1=0.0,
+                lat_stage2=0.0,
+                stage0_person_present=False,
+                stage0_prob=0.0,
+                persons_telemetry=[],
+                now=now,
+                t_start=t_start,
+                camera_connected=False,
+            )
 
-        return self._finalize_output(
-            raw_frame=None,
-            is_fall=False,
-            anomaly_score=0.0,
-            lat_stage0=0.0,
-            lat_stage1=0.0,
-            lat_stage2=0.0,
-            stage0_person_present=False,
-            stage0_prob=0.0,
-            persons_telemetry=[],
-            now=now,
-            t_start=t_start,
-            camera_connected=False,
-        )
+        return (jpeg_bytes if encode_output_jpeg else b""), telemetry

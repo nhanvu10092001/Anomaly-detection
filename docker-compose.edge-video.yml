@@ -1,0 +1,7 @@
+# Chạy Edge TRONG Docker (giới hạn 2 CPU / 2 GB RAM như thiết bị thật) bằng video UR Fall thay cho camera.
+# Dùng kèm compose cho Mac:
+#   docker compose -f docker-compose_mac.yml -f docker-compose.edge-video.yml --profile edge-docker up -d --build edge-device
+services:
+  edge-device:
+    environment:
+      - VIDEO_SOURCE=data/ur_fall_dataset/fall-01-cam0.mp4

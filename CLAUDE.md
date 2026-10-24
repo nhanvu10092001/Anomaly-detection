@@ -51,18 +51,33 @@ Hệ thống suy luận cốt lõi (`InferencePipeline` tại [`edge/engine/pipe
 
 ### 3.1. Docker Compose (9 Containers)
 ```bash
+# Chạy mặc định với Camera thực tế (Webcam 0):
 docker compose up -d --build
+
+# Hoặc chạy demo bằng Video UR Fall Dataset (fall-01-cam0.mp4):
+# - Trên Windows (PowerShell):
+$env:VIDEO_SOURCE="data/ur_fall_dataset/fall-01-cam0.mp4"; docker compose up -d
+
+# - Trên Linux / macOS:
+VIDEO_SOURCE=data/ur_fall_dataset/fall-01-cam0.mp4 docker compose up -d
+
+# Xem log suy luận từ Edge:
 docker compose logs -f edge-device
 ```
 
 ### 3.2. Chạy độc lập từng thành phần (Local Dev)
 ```bash
-# Chạy Central Backend (từ thư mục backend/ hoặc gốc)
+# 1. Chạy Central Backend (từ thư mục backend/ hoặc gốc)
 PYTHONPATH=backend backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 
-# Chạy Edge AI Node (từ thư mục edge/ hoặc gốc)
+# 2. Chạy Edge AI Node:
+# Chạy mặc định với Camera thực tế (Webcam 0 của máy tính):
 PYTHONPATH=edge backend/.venv/bin/python edge/edge_agent.py
+# (hoặc chỉ định rõ: PYTHONPATH=edge backend/.venv/bin/python edge/edge_agent.py --source 0)
 
-# Chạy Frontend Dashboard
+# Chạy demo bằng Video UR Fall Dataset:
+PYTHONPATH=edge backend/.venv/bin/python edge/edge_agent.py --source data/ur_fall_dataset/fall-01-cam0.mp4
+
+# 3. Chạy Frontend Dashboard
 cd frontend && npm run dev
 ```

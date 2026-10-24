@@ -27,6 +27,7 @@ class ConnectionHub:
     def __init__(self):
         self.alert_subscribers: set[WebSocket] = set()
         self.video_subscribers: dict[WebSocket, tuple[str | None, asyncio.Queue[bytes]]] = {}
+        self.mjpeg_subscribers: dict[object, str | None] = {}
         self.telemetry_subscribers: dict[WebSocket, tuple[str | None, asyncio.Queue[dict]]] = {}
         self.latest_frames: dict[str, bytes] = {}
         self.latest_telemetry: dict[str, dict] = {}
@@ -37,6 +38,34 @@ class ConnectionHub:
 
     def unregister_edge_feed(self, device_id: str):
         self.edge_connections.pop(device_id, None)
+        self.latest_frames.pop(device_id, None)
+
+    def has_video_viewers(self, device_id: str | None = None) -> bool:
+        for _, (sub_dev, _) in self.video_subscribers.items():
+            if sub_dev is None or device_id is None or sub_dev == device_id:
+                return True
+        for _, sub_dev in self.mjpeg_subscribers.items():
+            if sub_dev is None or device_id is None or sub_dev == device_id:
+                return True
+        return False
+
+    async def sync_edge_streaming_state(self, device_id: str | None = None):
+        """Đồng bộ trạng thái BẬT/TẮT stream 60 FPS xuống thiết bị Edge dựa trên số lượng FE Viewer."""
+        targets = (
+            [device_id]
+            if device_id and device_id in self.edge_connections
+            else list(self.edge_connections.keys())
+        )
+        for dev_id in targets:
+            enabled = self.has_video_viewers(dev_id)
+            if not enabled:
+                self.latest_frames.pop(dev_id, None)
+            ws = self.edge_connections.get(dev_id)
+            if ws:
+                try:
+                    await ws.send_text(json.dumps({"command": "SET_STREAMING", "enabled": enabled}))
+                except Exception:
+                    self.edge_connections.pop(dev_id, None)
 
     def register_video_client(self, ws: WebSocket, device_id: str | None = None) -> asyncio.Queue[bytes]:
         q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=2)
@@ -48,6 +77,14 @@ class ConnectionHub:
 
     def unregister_video_client(self, ws: WebSocket):
         self.video_subscribers.pop(ws, None)
+
+    def register_mjpeg_client(self, device_id: str | None = None) -> object:
+        token = object()
+        self.mjpeg_subscribers[token] = device_id
+        return token
+
+    def unregister_mjpeg_client(self, token: object):
+        self.mjpeg_subscribers.pop(token, None)
 
     def register_telemetry_client(self, ws: WebSocket, device_id: str | None = None) -> asyncio.Queue[dict]:
         q: asyncio.Queue[dict] = asyncio.Queue(maxsize=2)

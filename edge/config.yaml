@@ -9,7 +9,8 @@ kafka_topic_telemetry: aiot.telemetry
 kafka_topic_alerts: aiot.alerts
 kafka_topic_commands: aiot.commands
 
-frame_interval_sec: 0.1          # 10 FPS (chu kỳ lấy mẫu 10 Hz và relay video)
+frame_interval_sec: 0.1          # 10 FPS (chu kỳ lấy mẫu suy luận AI 10 Hz)
+stream_fps: 60                   # 60 FPS (tốc độ đọc camera & stream video lên FE khi có kết nối)
 telemetry_kafka_interval_sec: 5.0 # Chu kỳ bắn Heartbeat Telemetry vào Kafka (5s/lần hoặc khi đổi trạng thái)
 alert_cooldown_sec: 3.0
 reconnect_delay_sec: 3.0
@@ -50,9 +51,5 @@ anomaly_models:
     name: Supervised 1D-CNN Classifier INT8 (ONNX Runtime)
     path: assets/checkpoints/supervised_classifier_int8.onnx
     size_str: 94.7 KB
-    threshold: 0.450000
-  pruned_student:
-    name: Pruned Student INT8 (ONNX Runtime)
-    path: assets/checkpoints/pruned_student_int8.onnx
-    size_str: 43 KB
-    threshold: 0.066803
+    threshold: 0.580000
+
