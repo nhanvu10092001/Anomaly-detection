@@ -37,6 +37,30 @@ class PersonTrackState:
         self.last_anomaly_score: float = 0.0
         self.last_is_fall: bool = False
         self.last_lat_stage2: float = 0.0
+        self.lying_frames_streak: int = 0
+        self.upright_frames_streak: int = 0
+        self.in_sustained_lying: bool = False
+
+    def update_posture_state(self, norm_vec: np.ndarray) -> None:
+        pts = np.asarray(norm_vec, dtype=np.float32).reshape(17, 2)
+        sh_y = 0.5 * float(pts[5, 1] + pts[6, 1])
+        sh_x = 0.5 * float(pts[5, 0] + pts[6, 0])
+        head_y = float(np.min(pts[0:5, 1]))
+        ank_y = 0.5 * float(pts[15, 1] + pts[16, 1])
+
+        is_upright = (sh_y < -0.58) and (abs(sh_x) < 0.52) and (head_y < -0.62) and ((ank_y - head_y) > 0.95)
+        is_lying = (sh_y > -0.52) or (abs(sh_x) > 0.56) or (head_y > -0.55) or ((ank_y - head_y) < 0.88)
+
+        if is_upright:
+            self.upright_frames_streak += 1
+            if self.upright_frames_streak >= 4:
+                self.lying_frames_streak = 0
+                self.in_sustained_lying = False
+        elif is_lying:
+            self.upright_frames_streak = 0
+            self.lying_frames_streak += 1
+            if self.lying_frames_streak >= 22:
+                self.in_sustained_lying = True
 
     def debounced_over_threshold(self, anomaly_score: float, threshold: float) -> bool:
         self.recent_over.append(anomaly_score > threshold)
@@ -274,13 +298,19 @@ class InferencePipeline:
                         elif gap_steps > 10:
                             st.buffer.clear()
                             st.recent_over.clear()
+                            st.lying_frames_streak = 0
+                            st.upright_frames_streak = 0
+                            st.in_sustained_lying = False
                     st.buffer.append(norm_vec)
+                    st.update_posture_state(norm_vec)
                     st.last_sample_time = now
 
                 if len(st.buffer) == self.window_size:
                     win_arr = np.array(st.buffer, dtype=np.float32)
                     raw_score, lat_s2 = self.model_manager.infer_reconstruction(win_arr)
                     posture_factor = PosePreprocessor.compute_upright_posture_factor(win_arr)
+                    if st.in_sustained_lying:
+                        posture_factor = min(posture_factor, 0.05)
                     st.last_anomaly_score = float(raw_score) * float(posture_factor)
                     st.last_lat_stage2 = float(lat_s2)
                     lat_stage2_total += float(lat_s2)

@@ -227,9 +227,20 @@ def _is_valid_fall_window(w: np.ndarray) -> bool:
     sh_y_m = _med3(sh_y)
     sh_x_m = _med3(sh_x)
     head_y_m = _med3(head_y)
+    ank_y_m = _med3(ank_y)
 
     # Phải bắt đầu từ tư thế cao (đứng hoặc ngồi thẳng) ở đầu cửa sổ, không nhận cửa sổ đã nằm sẵn từ đầu
-    if float(np.percentile(sh_y_m[:14], 20)) > -0.58:
+    if float(np.percentile(sh_y_m[:14], 20)) > -0.60:
+        return False
+    if (
+        float(np.median(sh_y_m[:10])) > -0.58
+        or float(np.median(np.abs(sh_x_m[:10]))) > 0.56
+        or float(np.median(head_y_m[:10])) > -0.60
+        or float(np.median(ank_y_m[:10] - head_y_m[:10])) < 0.90
+    ):
+        return False
+    # Loại bỏ cửa sổ đang nằm và lăn người từ bên này sang bên kia (sh_x đảo chiều mạnh qua trục giữa)
+    if float(np.max(sh_x_m)) > 0.52 and float(np.min(sh_x_m)) < -0.52:
         return False
 
     drop_sh_y = float(np.median(sh_y_m[-6:]) - np.percentile(sh_y_m[:12], 25))
@@ -261,6 +272,7 @@ def _build_standing_webcam_augmentations(
       4. Đứng trụ trên hai chân nhưng cúi gập thắt lưng nhặt đồ / buộc dây giày (Standing Waist-Bend).
       5. Hard Negatives tĩnh: Ngồi tựa nghiêng sâu trước webcam, ngồi xổm hoặc nằm nghỉ tĩnh trên ghế/sofa.
       6. Nằm xuống tự nhiên có kiểm soát (Controlled Natural Lie-Down: Stand->Sit->Lie, Sit->Lie, Post-Lie Settling).
+      7. Đang nằm và di chuyển lăn qua lăn lại / trở mình / co duỗi tay chân (Dynamic Lying & Rolling Back-and-Forth).
     """
     rng = np.random.default_rng(seed)
     augmented: list[np.ndarray] = []
@@ -273,7 +285,7 @@ def _build_standing_webcam_augmentations(
 
     for i in range(num_samples):
         base = upright_windows[int(rng.integers(0, len(upright_windows)))].reshape(30, 17, 2).copy()
-        mode = i % 7
+        mode = i % 8
 
         if mode == 0:
             # Mode 0: Đứng yên / nhích nhẹ tại chỗ (Standing still with subtle sway)
@@ -466,7 +478,7 @@ def _build_standing_webcam_augmentations(
             seq[:, 16, 1] = ank_y_val
             seq += rng.normal(0.0, 0.015, size=seq.shape).astype(np.float32)
 
-        else:
+        elif mode == 6:
             # Mode 6: Quá trình Nằm Xuống Tự Nhiên Có Kiểm Soát (Controlled Natural Lie-Down Transition: Stand->Sit->Lie / Sit->Lie / Lie-Settling)
             anchor = base[int(rng.integers(0, 30))].copy()
             seq = np.repeat(anchor[np.newaxis, :, :], 30, axis=0)
@@ -548,6 +560,85 @@ def _build_standing_webcam_augmentations(
             seq[:, 15, 1] = ak_y_curve
             seq[:, 16, 1] = ak_y_curve
             seq += rng.normal(0.0, 0.015, size=seq.shape).astype(np.float32)
+
+        else:
+            # Mode 7: Đang nằm và di chuyển lăn qua lăn lại / trở mình / nhổm vai rồi nằm xuống (Dynamic Lying & Rolling)
+            anchor = base[int(rng.integers(0, 30))].copy()
+            seq = np.repeat(anchor[np.newaxis, :, :], 30, axis=0)
+            direction = -1.0 if (i % 2 == 0) else 1.0
+            sub_roll = i % 3
+
+            if sub_roll == 0:
+                t0 = float(rng.uniform(0.05, 0.25))
+                dur = float(rng.uniform(0.35, 0.70))
+                phase_r = np.clip((ramp - t0) / dur, 0.0, 1.0)
+                alpha_r = (0.5 * (1.0 - np.cos(np.pi * phase_r))).astype(np.float32)
+                sh_x0 = direction * float(rng.uniform(0.58, 0.98))
+                sh_x1 = -direction * float(rng.uniform(0.58, 0.98))
+                sh_y0 = float(rng.uniform(-0.48, 0.15))
+                sh_y1 = float(rng.uniform(-0.25, 0.45))
+                mid_bump = float(rng.uniform(-0.35, 0.35)) * np.sin(np.pi * phase_r).astype(np.float32)
+                sh_x_curve = sh_x0 * (1.0 - alpha_r) + sh_x1 * alpha_r
+                sh_y_curve = sh_y0 * (1.0 - alpha_r) + sh_y1 * alpha_r + mid_bump
+            elif sub_roll == 1:
+                freq = float(rng.uniform(0.8, 2.2))
+                ph = float(rng.uniform(0.0, 2.0 * np.pi))
+                osc = np.sin(freq * t_axis + ph).astype(np.float32)
+                osc2 = np.cos(freq * t_axis + ph).astype(np.float32)
+                center_x = direction * float(rng.uniform(0.0, 0.75))
+                amp_x = float(rng.uniform(0.25, 0.85))
+                center_y = float(rng.uniform(-0.32, 0.22))
+                amp_y = float(rng.uniform(0.15, 0.42))
+                sh_x_curve = np.clip(center_x + amp_x * osc, -1.05, 1.05)
+                sh_y_curve = np.clip(center_y + amp_y * osc2, -0.56, 0.58)
+            else:
+                t0 = float(rng.uniform(0.05, 0.30))
+                dur = float(rng.uniform(0.22, 0.55))
+                phase_r = np.clip((ramp - t0) / dur, 0.0, 1.0)
+                alpha_r = (0.5 * (1.0 - np.cos(np.pi * phase_r))).astype(np.float32)
+                sh_x0 = direction * float(rng.uniform(0.60, 0.96))
+                sh_x1 = direction * float(rng.uniform(0.65, 1.00))
+                sh_y0 = float(rng.uniform(-0.55, -0.22))
+                sh_y1 = float(rng.uniform(0.05, 0.55))
+                sh_x_curve = sh_x0 * (1.0 - alpha_r) + sh_x1 * alpha_r
+                sh_y_curve = sh_y0 * (1.0 - alpha_r) + sh_y1 * alpha_r
+
+            head_offset_y = float(rng.uniform(-0.18, 0.12))
+            head_y_curve = sh_y_curve + head_offset_y
+            head_x_curve = np.clip(sh_x_curve * float(rng.uniform(1.05, 1.25)), -1.35, 1.35)
+
+            leg_dir = -np.sign(sh_x_curve + 1e-4 * direction)
+            kn_x_curve = leg_dir * float(rng.uniform(0.35, 0.85)) + 0.12 * np.sin(t_axis).astype(np.float32)
+            kn_y_curve = float(rng.uniform(-0.25, 0.40)) + 0.15 * np.cos(t_axis).astype(np.float32)
+            ak_x_curve = leg_dir * float(rng.uniform(0.65, 1.40)) + 0.18 * np.sin(t_axis).astype(np.float32)
+            ak_y_curve = float(rng.uniform(-0.30, 0.50)) + 0.18 * np.cos(t_axis).astype(np.float32)
+
+            for h_idx in range(5):
+                seq[:, h_idx, 0] = head_x_curve + (h_idx - 2) * 0.03
+                seq[:, h_idx, 1] = head_y_curve
+            seq[:, 5, 0] = sh_x_curve - 0.15
+            seq[:, 6, 0] = sh_x_curve + 0.15
+            seq[:, 5, 1] = sh_y_curve - 0.05 * np.sin(t_axis).astype(np.float32)
+            seq[:, 6, 1] = sh_y_curve + 0.05 * np.sin(t_axis).astype(np.float32)
+            seq[:, 7, 0] = sh_x_curve - 0.22
+            seq[:, 8, 0] = sh_x_curve + 0.22
+            seq[:, 7, 1] = sh_y_curve + 0.22
+            seq[:, 8, 1] = sh_y_curve + 0.22
+            seq[:, 9, 0] = sh_x_curve - 0.18 + 0.15 * np.cos(t_axis).astype(np.float32)
+            seq[:, 10, 0] = sh_x_curve + 0.18 - 0.15 * np.cos(t_axis).astype(np.float32)
+            seq[:, 9, 1] = sh_y_curve + 0.35
+            seq[:, 10, 1] = sh_y_curve + 0.35
+            seq[:, 11, :] = [-0.15, 0.0]
+            seq[:, 12, :] = [0.15, 0.0]
+            seq[:, 13, 0] = kn_x_curve - 0.10
+            seq[:, 14, 0] = kn_x_curve + 0.10
+            seq[:, 13, 1] = kn_y_curve
+            seq[:, 14, 1] = kn_y_curve
+            seq[:, 15, 0] = ak_x_curve - 0.10
+            seq[:, 16, 0] = ak_x_curve + 0.10
+            seq[:, 15, 1] = ak_y_curve
+            seq[:, 16, 1] = ak_y_curve
+            seq += rng.normal(0.0, 0.020, size=seq.shape).astype(np.float32)
 
         w_aug = np.clip(seq.reshape(30, 34), -3.0, 3.0).astype(np.float32)
         augmented.append(w_aug)
