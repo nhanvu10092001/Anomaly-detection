@@ -8,7 +8,7 @@ Chỉ đánh giá chất lượng mô hình (Metrics) và dung lượng lưu tr�
       trên tập 1,371 khung hình kiểm thử thực tế từ edge/data/ur_fall_dataset/ (651 Có người / 720 Phòng trống).
   - Stage 1: YOLOv8n-Pose (320x320)
       Chạy suy luận trực tiếp mô hình PyTorch FP32 (yolov8n-pose.pt) và ONNX INT8 (yolov8n-pose_int8.onnx)
-      trên tập 651 khung hình kiểm thử thực tế từ edge/data/ur_fall_dataset/ (Ground-Truth từ Teacher YOLOv8m-Pose).
+      trên tập 651 khung hình kiểm thử thực tế từ edge/data/ur_fall_dataset/ (Ground-Truth từ mô hình tham chiếu YOLOv8m-Pose).
   - Stage 2: SDFA (SGCN + Sep-TCN) Fall Classifier (30x34)
       Chạy suy luận trực tiếp mô hình PyTorch FP32 (sdfa_fall_net.pt) và ONNX INT8 (sdfa_fall_net_int8.onnx)
       trên tập kiểm thử thực tế ml_pipeline/data/dataset_le2i_mixed.npz:
@@ -217,9 +217,9 @@ def compute_ap_at_threshold(
 # 3. ĐÁNH GIÁ THỰC TẾ STAGE 0, STAGE 1, STAGE 2 (CHỈ METRIC & SIZE)
 # =============================================================================
 def evaluate_stage0_and_stage1(urfall_dir: str = "edge/data/ur_fall_dataset") -> tuple[dict, dict]:
-    print("\n[1/3] Đang trích xuất khung hình thực tế từ UR Fall Dataset và chạy Teacher YOLOv8m-Pose...")
+    print("\n[1/3] Đang trích xuất khung hình thực tế từ UR Fall Dataset và chạy mô hình tham chiếu YOLOv8m-Pose...")
     mod0 = importlib.import_module("ml_pipeline.00_train_model0_person_gate")
-    teacher = YOLO("yolov8m-pose.pt")
+    ref_pose_model = YOLO("yolov8m-pose.pt")
 
     cam0_vids = sorted(glob.glob(os.path.join(urfall_dir, "*-cam0.mp4")))
     cam1_vids = sorted(glob.glob(os.path.join(urfall_dir, "*-cam1.mp4")))
@@ -246,7 +246,7 @@ def evaluate_stage0_and_stage1(urfall_dir: str = "edge/data/ur_fall_dataset") ->
                 continue
             h, w = frame.shape[:2]
             rgb = frame[:, 320:] if (w == 640 and h == 240) else frame
-            res = teacher.predict(rgb, imgsz=320, conf=0.45, verbose=False, device="cpu")[0]
+            res = ref_pose_model.predict(rgb, imgsz=320, conf=0.45, verbose=False, device="cpu")[0]
             if res.boxes is not None and len(res.boxes) > 0 and res.keypoints is not None:
                 box = res.boxes.xyxy[0].cpu().numpy().astype(np.float32)
                 kps = res.keypoints.xy[0].cpu().numpy().astype(np.float32)
@@ -264,7 +264,7 @@ def evaluate_stage0_and_stage1(urfall_dir: str = "edge/data/ur_fall_dataset") ->
         cap.release()
         bg = mod0.build_clean_empty_room_bg(clip_fb)
         if bg is not None:
-            r_bg = teacher.predict(bg, imgsz=320, conf=0.20, verbose=False, device="cpu")[0]
+            r_bg = ref_pose_model.predict(bg, imgsz=320, conf=0.20, verbose=False, device="cpu")[0]
             if r_bg.boxes is None or len(r_bg.boxes) == 0:
                 for alpha in (0.90, 0.96, 1.0, 1.04, 1.10):
                     aug_bg = np.clip(bg.astype(np.float32) * alpha, 0, 255).astype(np.uint8)

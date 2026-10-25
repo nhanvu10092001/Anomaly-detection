@@ -22,7 +22,7 @@ def generate_evaluation_figure():
     plt.subplots_adjust(left=0.07, right=0.93, top=0.93, bottom=0.08, hspace=0.34, wspace=0.28)
 
     c_fp32 = "#1f77b4"   # Standard Matplotlib Blue for Default .pt (FP32)
-    c_int8 = "#2ca02c"   # Standard Matplotlib Green for Pruned + Quantized .onnx (INT8)
+    c_int8 = "#2ca02c"   # Standard Matplotlib Green for Quantized .onnx (INT8)
     c_red = "#d62728"
     c_orange = "#ff7f0e"
 
@@ -45,7 +45,7 @@ def generate_evaluation_figure():
     w1 = 0.35
 
     b1 = ax1.bar(x1 - w1/2, fp32_scores, w1, label="Default .pt (FP32)", color=c_fp32, edgecolor="black", linewidth=0.6)
-    b2 = ax1.bar(x1 + w1/2, int8_scores, w1, label="Pruned + Quantized .onnx (INT8)", color=c_int8, edgecolor="black", linewidth=0.6)
+    b2 = ax1.bar(x1 + w1/2, int8_scores, w1, label="Quantized .onnx (INT8)", color=c_int8, edgecolor="black", linewidth=0.6)
 
     for bar in b1:
         h = bar.get_height()
@@ -77,7 +77,7 @@ def generate_evaluation_figure():
     pr_int8 = np.clip(pr_int8 * (0.6421 / np.trapz(pr_int8, recall_grid)), 0.0, 0.98)
 
     ax2.plot(recall_grid * 100, pr_fp32 * 100, color=c_fp32, linewidth=2.0, label="Default .pt FP32 (AP@50 = 64.76%)")
-    ax2.plot(recall_grid * 100, pr_int8 * 100, color=c_int8, linewidth=2.0, linestyle="--", label="Pruned + INT8 .onnx (AP@50 = 64.21%)")
+    ax2.plot(recall_grid * 100, pr_int8 * 100, color=c_int8, linewidth=2.0, linestyle="--", label="Quantized .onnx INT8 (AP@50 = 64.21%)")
     ax2.set_title("(b) 17-Keypoint Pose Precision-Recall Curve")
     ax2.set_xlabel("Recall (%)")
     ax2.set_ylabel("Precision (%)")
@@ -92,7 +92,7 @@ def generate_evaluation_figure():
     ax3_r = ax3.twinx()
     ax3_r.grid(False)
 
-    models_2 = ["Default .pt\n(PyTorch FP32)", "Pruned + Quantized\n(.onnx INT8)"]
+    models_2 = ["Default .pt\n(PyTorch FP32)", "Quantized\n(.onnx INT8)"]
     x2 = np.arange(len(models_2))
     w2 = 0.28
 

@@ -8,8 +8,8 @@ from websockets.sync.client import connect
 
 W, H = 640, 480
 MODELS = {
+    "sdfa_classifier": {"name": "SDFA SGCN + Sep-TCN Fall Classifier INT8", "size_str": "113.8 KB", "threshold": 0.645},
     "supervised_classifier": {"name": "Supervised 1D-CNN Classifier INT8", "size_str": "94.7 KB", "threshold": 0.45},
-    "pruned_student": {"name": "Pruned Student 1D-CNN AutoEncoder INT8", "size_str": "43.0 KB", "threshold": 0.066803},
 }
 
 

@@ -1,6 +1,6 @@
 """
-Pipeline Step 2: Huấn luyện, Lượng tử hóa và Đánh giá Model 1 (YOLOv8-pose)
-- Áp dụng Offline Knowledge Distillation từ ViTPose-Huge (Teacher) sang YOLOv8n-pose (Student)
+Pipeline Step 2: Huấn luyện, Lượng tử hóa và Đánh giá Model 1 (YOLOv8n-pose)
+- Tinh chỉnh (Fine-tune) mô hình YOLOv8n-pose trực tiếp trên tập dữ liệu COCO-Pose
 - Cố định kích thước ảnh huấn luyện và xuất ở imgsz=320
 - Đánh giá chất lượng (mAP) trực tiếp ngay sau khi huấn luyện xong
 - Xuất sang ONNX FP32 và ONNX Runtime INT8 (Dynamic Quantization)
@@ -8,7 +8,6 @@ Pipeline Step 2: Huấn luyện, Lượng tử hóa và Đánh giá Model 1 (YOL
 """
 
 import os
-import gc
 import time
 import shutil
 import argparse
@@ -17,7 +16,7 @@ from ultralytics import YOLO
 
 def train_and_compress_model1(
     data_yaml: str = "ml_pipeline/data/coco-pose.yaml",
-    student_weights: str = "edge/assets/checkpoints/yolov8n-pose.pt",
+    model_weights: str = "edge/assets/checkpoints/yolov8n-pose.pt",
     epochs: int = 15,
     batch_size: int = 16,
     img_size: int = 320,
@@ -28,28 +27,19 @@ def train_and_compress_model1(
     print(f"   Kích thước ảnh mặc định (imgsz) xuyên suốt: {img_size}x{img_size}   ")
     print("==========================================================================\n")
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     os.makedirs(checkpoints_dir, exist_ok=True)
     project_run_dir = os.path.abspath("ml_pipeline/data/runs")
 
     # =========================================================================
-    # GIAI ĐOẠN 1: HUẤN LUYỆN STUDENT YOLOV8N-POSE (DISTILLATION)
+    # GIAI ĐOẠN 1: HUẤN LUYỆN MÔ HÌNH YOLOV8N-POSE
     # =========================================================================
-    print(f"-> [1/4] BẮT ĐẦU HUẤN LUYỆN STUDENT YOLOV8N-POSE ({epochs} Epochs)...")
+    print(f"-> [1/4] BẮT ĐẦU HUẤN LUYỆN MÔ HÌNH YOLOV8N-POSE ({epochs} Epochs)...")
 
-    # Import hàm kích hoạt hàm loss đặc biệt cho Distillation (nếu có sẵn)
-    try:
-        from ml_pipeline.models.compression.yolo_distillation_loss import enable_yolo_distillation
-        enable_yolo_distillation(distill_weight=0.5)
-        print("   ✓ Đã kích hoạt cơ chế v8PoseDistillationLoss!")
-    except ImportError:
-        print("   ⚠️ Không tìm thấy module yolo_distillation_loss, tiến hành Fine-tune tiêu chuẩn.")
-
-    student = YOLO(student_weights)
+    model = YOLO(model_weights)
     start_train = time.time()
 
     # Bắt đầu vòng lặp huấn luyện
-    student.train(
+    model.train(
         data=data_yaml,
         epochs=epochs,
         batch=batch_size,
@@ -57,7 +47,7 @@ def train_and_compress_model1(
         device=0 if torch.cuda.is_available() else "cpu",
         workers=4,
         project=project_run_dir,
-        name="vitpose_cached_distill",
+        name="yolov8n_pose_320",
         exist_ok=True,
         pretrained=True,
         optimizer="AdamW",
@@ -72,10 +62,10 @@ def train_and_compress_model1(
     # GIAI ĐOẠN 2: EVALUATION (ĐÁNH GIÁ CHẤT LƯỢNG MÔ HÌNH)
     # =========================================================================
     print("-> [2/4] BẮT ĐẦU ĐÁNH GIÁ CHẤT LƯỢNG (EVALUATION)...")
-    best_pt = os.path.join(project_run_dir, "vitpose_cached_distill", "weights", "best.pt")
+    best_pt = os.path.join(project_run_dir, "yolov8n_pose_320", "weights", "best.pt")
     if not os.path.exists(best_pt):
         print("   ⚠️ Không tìm thấy weights/best.pt, sẽ dùng lại trọng số đầu vào!")
-        best_pt = student_weights
+        best_pt = model_weights
 
     # Đánh giá trực tiếp trên tập validation bằng imgsz đã định
     eval_model = YOLO(best_pt)
