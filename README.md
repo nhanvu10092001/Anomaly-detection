@@ -1,5 +1,15 @@
 # Edge AIoT Multi-Person Fall Detection System 🚨
 
+> **🇬🇧 In English:** this is a real-time **multi-person fall detection** system for edge devices, built as a 3-stage cascade. First, a tiny person-presence CNN skips empty frames. Second, YOLOv8n-pose extracts skeletons and tracks each person. Third, a 1D-CNN classifies each tracked skeleton sequence as a fall or not. The models are compressed with knowledge distillation, pruning and **INT8 quantization**, and run on **ONNX Runtime CPU-only inside a 2-core / 2 GB container**. Alerts flow through WebSockets, Apache Kafka and MinIO into a FastAPI backend (PostgreSQL, Prometheus/Grafana) and a Next.js dashboard. The full stack is 9 Docker containers.
+>
+> | Stage | Model | INT8 size | CPU latency | Quality |
+> |---|---|---|---|---|
+> | 0. Person gate | PersonPresenceCNN (128×128) | 53.8 KB | ~0.46 ms | F1 94.7% |
+> | 1. Pose | YOLOv8n-pose (320) | 3.40 MB (−47.6%) | ~15.3 ms | mAP preserved |
+> | 2. Fall classifier | 1D-CNN | 94.7 KB (3.76× smaller) | ~0.08 ms | Acc 99.9%, F1 99.87% |
+>
+> The detailed documentation below is in Vietnamese (university AIoT course project).
+
 > **Đồ án môn học AIoT:** Hệ thống phát hiện té ngã đa người (Multi-Person Fall Detection) thời gian thực chạy trên thiết bị biên (Edge Device), xây dựng theo kiến trúc **End-to-End 3 tầng (3-Stage Pipeline)** từ tự động hóa dữ liệu, nén mô hình sâu (**Knowledge Distillation, Pruning, Quantization INT8**) đến truyền phát luồng suy luận thời gian thực qua **WebSockets, Apache Kafka, MinIO, PostgreSQL, Prometheus/Grafana** và **Dashboard Next.js**.
 
 ![Architecture](https://img.shields.io/badge/Architecture-3--Stage_Edge_AIoT-blue)
